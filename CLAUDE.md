@@ -188,6 +188,14 @@ client:
   RD-107 lever (see **A 500 the upstream owns is still ours to keep an agent
   away from**) applied to a query parameter: use it only for a format fixed by
   construction, never to narrow a value the upstream would accept.
+- A parameter `maximum` (RD-203) must be on an `int` parameter. It goes into
+  `inputSchema` like `pattern`, so a larger value is `invalid_arguments`
+  before anything is sent. This one *does* narrow what the upstream accepts,
+  on purpose: it caps `limit` at 50 on the catalog list tools whose page size
+  is a query parameter, so one call cannot copy a large part of the catalog
+  (RD-182). A `limit` inside `body_schema` gets the same cap there
+  (`search_products`). State the cap in the parameter `description` too
+  ("default N, max 50").
 
 ### Destructive operations
 

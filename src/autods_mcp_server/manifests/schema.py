@@ -222,6 +222,12 @@ class ManifestParameter(BaseModel):
     # anchored (``^…$``) — a JSON Schema pattern is a search, so an unanchored
     # one accepts any string that merely contains a match. Both are boot lints.
     pattern: str = ""
+    # RD-203: a JSON Schema ``maximum`` for an ``int`` parameter, emitted into the
+    # tool ``inputSchema`` the same way as ``pattern``, so a larger value is
+    # ``invalid_arguments`` before anything is sent. It caps the page size of the
+    # list tools whose ``limit`` is a query parameter: one call must not be able
+    # to copy a large part of the catalog. Only on an ``int`` — a boot lint.
+    maximum: int | None = None
 
 
 class ManifestOperation(BaseModel):

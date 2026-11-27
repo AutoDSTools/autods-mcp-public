@@ -139,7 +139,7 @@
       "path": "/products/winning",
       "summary": "List winning products with optional discovery filters.",
       "description": "",
-      "notes": "Read-only. Returns {results: [...]} of winning products. `offset`, `limit` (1-100) and `sort` are required. `sort` is a field name; prefix with `-` for descending (e.g. -created_at, -orders_count). Optional filters: category (24-character hex id), ads (advertising platform name, e.g. Facebook/TikTok), orders (min order count), profit / item_cost (range buckets like 10-20 or 100-), created_date (day window: 0=today,1,7,14,30), search (free text). Without the Product Finding Hub subscription the service returns a limited free set. Each result is the product's listing for one \"Ships To\" region; for its price and shipping in the other regions, call `get_product_regions` with its `_id`.\n\nProduct images: the first 20 results' image URLs also arrive in an `images` block beside `data`, rewritten to a ~256px thumbnail where the supplier CDN offers one. A client that renders MCP Apps shows them as a thumbnail grid, which costs no vision tokens; Claude Code, Cursor and MCP Inspector render no widget and show the URLs instead. Either way the full-size URLs stay in `data`. To have the model *judge* a picture rather than show it, read one product with `get_product_by_id` and set `include_images` there. Each entry also carries a `link` to that product's page in the AutoDS web app: a client that renders the grid makes the thumbnail clickable, and the URL is in the block either way, so it can be offered to the user as a plain link.",
+      "notes": "Read-only. Returns {results: [...]} of winning products. `offset`, `limit` (1-50) and `sort` are required. `sort` is a field name; prefix with `-` for descending (e.g. -created_at, -orders_count). Optional filters: category (24-character hex id), ads (advertising platform name, e.g. Facebook/TikTok), orders (min order count), profit / item_cost (range buckets like 10-20 or 100-), created_date (day window: 0=today,1,7,14,30), search (free text). Without the Product Finding Hub subscription the service returns a limited free set. Each result is the product's listing for one \"Ships To\" region; for its price and shipping in the other regions, call `get_product_regions` with its `_id`.\n\nProduct images: the first 20 results' image URLs also arrive in an `images` block beside `data`, rewritten to a ~256px thumbnail where the supplier CDN offers one. A client that renders MCP Apps shows them as a thumbnail grid, which costs no vision tokens; Claude Code, Cursor and MCP Inspector render no widget and show the URLs instead. Either way the full-size URLs stay in `data`. To have the model *judge* a picture rather than show it, read one product with `get_product_by_id` and set `include_images` there. Each entry also carries a `link` to that product's page in the AutoDS web app: a client that renders the grid makes the thumbnail clickable, and the URL is in the block either way, so it can be offered to the user as a plain link.",
       "tags": [
         "products"
       ],
@@ -156,7 +156,8 @@
           "in": "query",
           "required": true,
           "schema_type": "int",
-          "description": "Page size, 1-100."
+          "maximum": 50,
+          "description": "Page size, 1-50."
         },
         {
           "name": "sort",
@@ -382,7 +383,7 @@
       "path": "/products/recommended/{product_id}",
       "summary": "Get products recommended for the given product.",
       "description": "",
-      "notes": "Read-only. Returns {results: [...], total_results} of products recommended for the given product id, with prices in the user's currency. Each result is the product's listing for one \"Ships To\" region; for its price and shipping in the other regions, call `get_product_regions` with its `_id`. Use `offset`/`limit` for pagination (default limit 10).\n\nProduct images: the first 20 results' image URLs also arrive in an `images` block beside `data`, rewritten to a ~256px thumbnail where the supplier CDN offers one. A client that renders MCP Apps shows them as a thumbnail grid, which costs no vision tokens; Claude Code, Cursor and MCP Inspector render no widget and show the URLs instead. Either way the full-size URLs stay in `data`. To have the model *judge* a picture rather than show it, read one product with `get_product_by_id` and set `include_images` there. Each entry also carries a `link` to that product's page in the AutoDS web app: a client that renders the grid makes the thumbnail clickable, and the URL is in the block either way, so it can be offered to the user as a plain link.",
+      "notes": "Read-only. Returns {results: [...], total_results} of products recommended for the given product id, with prices in the user's currency. Each result is the product's listing for one \"Ships To\" region; for its price and shipping in the other regions, call `get_product_regions` with its `_id`. Use `offset`/`limit` for pagination (default limit 10, max 50).\n\nProduct images: the first 20 results' image URLs also arrive in an `images` block beside `data`, rewritten to a ~256px thumbnail where the supplier CDN offers one. A client that renders MCP Apps shows them as a thumbnail grid, which costs no vision tokens; Claude Code, Cursor and MCP Inspector render no widget and show the URLs instead. Either way the full-size URLs stay in `data`. To have the model *judge* a picture rather than show it, read one product with `get_product_by_id` and set `include_images` there. Each entry also carries a `link` to that product's page in the AutoDS web app: a client that renders the grid makes the thumbnail clickable, and the URL is in the block either way, so it can be offered to the user as a plain link.",
       "tags": [
         "products"
       ],
@@ -406,7 +407,8 @@
           "in": "query",
           "required": false,
           "schema_type": "int",
-          "description": "Page size; default 10."
+          "maximum": 50,
+          "description": "Page size (default 10, max 50)."
         }
       ],
       "has_json_body": false,

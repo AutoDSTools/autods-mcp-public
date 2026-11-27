@@ -383,6 +383,15 @@ answers badly when wrong — the TikTok Analytics `product_id` (32 lowercase hex
 characters) and `internal_id` (digits), where the wrong one is a 500 on two
 endpoints and an empty list on the third.
 
+An `int` parameter may carry a `maximum` (RD-203). It goes into `inputSchema`
+the same way, so a larger value is refused as `invalid_arguments` before
+anything is sent. Unlike `pattern`, it narrows what the upstream would accept,
+on purpose: it caps `limit` at 50 on the catalog list tools whose page size is
+a query parameter (`get_winning_products`, `get_recommended_products`,
+`get_tiktok_products`, `get_tiktok_product_videos`), so one call cannot copy a
+large part of the catalog. `search_products` has the same cap in its
+`body_schema`. The parameter `description` states the cap too.
+
 Each operation's path/query/header parameters (plus a free-form JSON `body`
 when present) are converted into a pydantic model whose JSON schema becomes
 the tool's `inputSchema`.
@@ -403,7 +412,8 @@ of `handler` / `base_url_key`; (6) the six playbook lints (below); (7) a
 operation carries no `fixed_query`; (8) every `omit` path (below) is well formed,
 gives its reason, names a served tool in `see` when the data is available there,
 and its operation's `notes` mention the `omitted` field; (9) a parameter
-`pattern` is on a `str` parameter, compiles, and is anchored with `^…$`.
+`pattern` is on a `str` parameter, compiles, and is anchored with `^…$`;
+(10) a parameter `maximum` is on an `int` parameter.
 
 #### Destructive tools
 
@@ -1130,7 +1140,8 @@ and each was measured on staging:
   really is included.
 - **Paging stops at 10,000 results.** Past `offset + limit = 10000` the upstream
   answers 500, so the tool answers `upstream_error`. A product row is about 2 KB,
-  so the notes ask for pages of 20 or fewer.
+  so the notes ask for pages of 20 or fewer. A `limit` above 50 is refused before
+  the call as `invalid_arguments` (RD-203).
 
 **The table draws a thumbnail grid and the details read a product card**, like the
 catalogue tools. Each cell links to the product's TikTok Analytics page in the web

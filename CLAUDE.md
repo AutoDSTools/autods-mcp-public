@@ -382,10 +382,21 @@ per-operation response logic:
 
 - **Remove named fields only; never "keep only these".** A keep-list silently drops
   every field the upstream adds later. A remove-list can drop only what someone chose.
-- **Only these four reasons:** `duplicate`, `internal_detail`, `available_from_tool`
-  (with `see` naming the tool that returns it), `credential`. "The answer is big" is not
-  a reason on its own: say which of the four the field is. `detail` carries the
-  evidence — which answers showed it — for the reviewer.
+- **Only these five reasons:** `duplicate`, `internal_detail`, `available_from_tool`
+  (with `see` naming the tool that returns it), `credential`, and `protected` (RD-182):
+  a field that has value outside AutoDS, to someone copying our catalog, and that the
+  model does not need — our usage counts (`viewCount`), catalog-matching keys
+  (UPC/EAN), the supplier's page URL. The user still sees it in the web app.
+  "The answer is big" is not a reason on its own, and neither is "a scraper would like
+  it": say which of the five the field is. `detail` carries the evidence — which
+  answers showed it — for the reviewer.
+- **A field the user needs to decide stays in a list tool, even if another tool also
+  returns it** (RD-182). Removing it costs the agent one extra call per product. So
+  `protected` is for fields neither the user nor the next tool in a chain needs: the
+  supplier ids (`id_on_site` + `site_name`, TikTok `internal_id`, 1688 offer and
+  variation ids) always stay, because `upload_products` and the sourcing tools take
+  them. A tool whose `url` is removed tells the model to give the user the AutoDS
+  `link` from the `images` block instead.
 - **Remove after reading.** `apply_omit` runs after `detect_business_errors` and
   `extract_images`, so an error code or a picture is always detected on the full
   payload. No shipped tool depends on the order today (`get_similar_products` draws
@@ -1619,7 +1630,7 @@ settles a false alarm. The subheadings are for navigation only; nothing reads th
   `business_errors` and `images` have read the full payload. Nothing reshapes, renames,
   reorders or filters items — that still needs an upstream change. Don't add
   per-operation response logic, and don't grow `omit` into it: no keep-list form, no
-  per-value conditions, no reasons outside the four. The rules and the reasons they
+  per-value conditions, no reasons outside the five. The rules and the reasons they
   exist are in **Removing fields from a response** under **Tools are data**.
 
 ### Specific upstream endpoints
@@ -1690,7 +1701,8 @@ settles a false alarm. The subheadings are for navigation only; nothing reads th
 - **Filtering and reading are different field sets on `search_products`** (RD-107). The
   response is card-shaped — 12 fields — while the filterable surface is the whole indexed
   document, so `rating`, `description`, `brand`, `url` and the per-variation details can
-  be filtered on and are never returned; `get_product_by_id` is the follow-up. Two
+  be filtered on and are never returned; `get_product_by_id` is the follow-up (for all
+  but `url`, which it no longer returns either — see the next bullet). Two
   consequences that look like bugs and aren't: `rating`/`rating_count` are unset on every
   Marketplace product, so the UI's "best sellers" combination plus `site_name =
   private_suppliers` matches nothing at all; and paging ends at 10,000 results, where the
@@ -1699,6 +1711,17 @@ settles a false alarm. The subheadings are for navigation only; nothing reads th
   of reporting the ceiling. `projection` is not a way out: the frontend sends it, no
   request schema accepts it, and it is dropped at parse time — don't add it to the
   manifest.
+- **A Marketplace product's `url` is the supplier's Shopify admin page, so the product
+  tools remove it** (RD-182, RD-204). For a `private_suppliers` product ProductsResearch
+  sends `https://<shop>.myshopify.com/admin/products/<id>` in `url`, plus
+  `private_supplier.autods_user_id` (another AutoDS user's account id). The admin page is
+  no use to a buyer, but the shop domain lets anyone buy from the supplier directly,
+  without the Marketplace. It looks like an upstream bug, and the web app gets it from
+  the same API. The `omit` blocks on `get_product_by_id` and `get_similar_products`
+  remove both; `search_products` has no `url` and removes the account fields. Don't
+  "restore" `url` because an agent wants a link to open: `upload_products` takes the
+  bare `idOnSite` + `siteName`, and the link to show the user is the AutoDS `link` in
+  the `images` block, which the notes point to.
 - **The category tree hides two traps, and neither produces an error** (RD-108). (1) Its
   **labels repeat** — `Clothing`, `Pants`, `Shorts`, `Shoes` and `Accessories` each exist
   under `Women`, `Men`, `Girls` *and* `Boys`, and `Mirrors` under two unrelated parents —

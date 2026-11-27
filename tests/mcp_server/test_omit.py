@@ -322,7 +322,9 @@ async def test_similar_products_answer_as_cards_with_the_main_image_in_the_grid(
     mcp_settings, make_mcp_app, bundled_manifest_dir: Path, access_token
 ) -> None:
     """The gallery, variations and description are gone, and the grid shows
-    each result's ``img_url`` — the one image the card keeps."""
+    each result's ``img_url`` — the one image the card keeps. The supplier's
+    page and account details are gone too (RD-204), while the ids
+    ``upload_products`` takes stay."""
     upstream_payload = _payload_samples()["get_similar_products"]
 
     def upstream(_request: httpx.Request) -> httpx.Response:
@@ -336,17 +338,25 @@ async def test_similar_products_answer_as_cards_with_the_main_image_in_the_grid(
     envelope = result.structured_content
     assert envelope is not None
     for item in envelope["data"]["results"]:
-        assert not {"images", "variations", "description"} & item.keys()
+        assert not {"images", "variations", "description", "url", "view_count", "import_count"} & item.keys()
+        assert not {"autods_user_id", "id", "store_type"} & (item.get("private_supplier") or {}).keys()
         assert item["img_url"]
-    assert [entry["path"] for entry in envelope[OMITTED_KEY]] == [
+        assert item["id_on_site"]
+        assert item["site_name"]
+    assert [entry["path"] for entry in envelope[OMITTED_KEY]][:3] == [
         "results.*.images",
         "results.*.variations",
         "results.*.description",
     ]
+    assert {"results.*.url", "results.*.private_supplier.autods_user_id"} <= {
+        entry["path"] for entry in envelope[OMITTED_KEY]
+    }
     grid = envelope[IMAGES_KEY]
     assert [len(item["images"]) for item in grid["items"]] == [1, 1]
+    assert all(item["link"] for item in grid["items"])
     # The text block is the same envelope, so it is trimmed too.
     assert "/81PLP-biSZL." not in result.content[0].text
+    assert "myshopify.com/admin" not in result.content[0].text
 
 
 async def test_the_removal_runs_after_images_have_read_the_full_payload(

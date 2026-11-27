@@ -10,7 +10,7 @@
       "path": "/products/",
       "summary": "Search the product-research catalog by filter.",
       "description": "",
-      "notes": "Read-only POST. Searches the product-research catalog and returns `{results: [...], region, currency}`. Winning products and deleted products are excluded automatically. So an empty result for a search by a winning product's `_id` means it is excluded here, not that it is unavailable in the region: read it with `get_product_by_id`, or list winning products with `get_winning_products`.\n\nResults are only listings for the user's \"Ships To\" region, which the server takes from the user's settings; a `region` sent here is ignored. When the user asks for products for a destination (a country or a region), call `get_marketplace_settings` first. If the destination is not that region, tell the user this search covers only that region, check the chosen products with `get_product_regions`, and say that searching the other region itself needs the \"Ships To\" setting changed in the AutoDS web app.\n\nThe body is a filter object. `order_by` ({name, direction}) and `filters` are both REQUIRED. `filters` is a list of {name, value, value_type, op}, all combined with AND; an unfiltered listing is `filters: []` — a body with no `filters` key at all is refused before the call is made, because the upstream answers that shape with an error rather than a listing. The whole filter vocabulary, with the `value_type` and `op` each field takes, is documented on the `filters[].name` parameter; the three most useful: free text is `{name: \"search_query\", value_type: \"string\", op: \"search\"}`, the AutoDS Marketplace is `{name: \"site_name\", value: \"private_suppliers\", value_type: \"list\", op: \"in\"}`, and a category is `{name: \"categories.autods_category_id.$id\", value_type: \"objectId\", op: \"=\"}` with an id from `get_categories` (a parent id matches every product in its whole subtree).\n\nThree things about the response a caller gets wrong otherwise:\n\n- **Results are card-shaped, not full products.** Each result carries 12 fields — the ids, `title`, `images`, `categories`, `site_name`, `supplier_name`, `private_supplier`, `product_details` and the winning-product flags. Fields you can *filter* on are not all fields you *get back*: `rating`, `description`, `brand`, `url` and the per-variation details are absent here. Call `get_product_by_id` with a result's `_id` for the full document.\n- **No total count is returned.** Page with `offset`/`limit` (default limit 10) and stop on an empty page — but read the next bullet before treating a short page as the end.\n- **Paging ends at 10,000 results, and the final page comes back short rather than empty.** An `offset` beyond that window is refused as `invalid_arguments` (it is capped at 9999 in this schema), but a page that merely runs past the ceiling from inside the window is silently truncated instead — `offset: 9999, limit: 2` returns one result. So a short page near the ceiling is not proof the catalog is exhausted; narrow the filters instead of paging on.\n\nProduct images: the first 20 results' image URLs also arrive in an `images` block beside `data`, rewritten to a ~256px thumbnail where the supplier CDN offers one. A client that renders MCP Apps shows them as a thumbnail grid, which costs no vision tokens; Claude Code, Cursor and MCP Inspector render no widget and show the URLs instead. Either way the full-size URLs stay in `data`. To have the model *judge* a picture rather than show it, read one product with `get_product_by_id` and set `include_images` there. Each entry also carries a `link` to that product's page in the AutoDS web app: a client that renders the grid makes the thumbnail clickable, and the URL is in the block either way, so it can be offered to the user as a plain link.",
+      "notes": "Read-only POST. Searches the product-research catalog and returns `{results: [...], region, currency}`. Winning products and deleted products are excluded automatically. So an empty result for a search by a winning product's `_id` means it is excluded here, not that it is unavailable in the region: read it with `get_product_by_id`, or list winning products with `get_winning_products`.\n\nResults are only listings for the user's \"Ships To\" region, which the server takes from the user's settings; a `region` sent here is ignored. When the user asks for products for a destination (a country or a region), call `get_marketplace_settings` first. If the destination is not that region, tell the user this search covers only that region, check the chosen products with `get_product_regions`, and say that searching the other region itself needs the \"Ships To\" setting changed in the AutoDS web app.\n\nThe body is a filter object. `order_by` ({name, direction}) and `filters` are both REQUIRED. `filters` is a list of {name, value, value_type, op}, all combined with AND; an unfiltered listing is `filters: []` — a body with no `filters` key at all is refused before the call is made, because the upstream answers that shape with an error rather than a listing. The whole filter vocabulary, with the `value_type` and `op` each field takes, is documented on the `filters[].name` parameter; the three most useful: free text is `{name: \"search_query\", value_type: \"string\", op: \"search\"}`, the AutoDS Marketplace is `{name: \"site_name\", value: \"private_suppliers\", value_type: \"list\", op: \"in\"}`, and a category is `{name: \"categories.autods_category_id.$id\", value_type: \"objectId\", op: \"=\"}` with an id from `get_categories` (a parent id matches every product in its whole subtree).\n\nThree things about the response a caller gets wrong otherwise:\n\n- **Results are card-shaped, not full products.** Each result carries 12 fields — the ids, `title`, `images`, `categories`, `site_name`, `supplier_name`, `private_supplier`, `product_details` and the winning-product flags. Fields you can *filter* on are not all fields you *get back*: `rating`, `description`, `brand` and the per-variation details are absent here. Call `get_product_by_id` with a result's `_id` for the full document.\n- **No total count is returned.** Page with `offset`/`limit` (default limit 10) and stop on an empty page — but read the next bullet before treating a short page as the end.\n- **Paging ends at 10,000 results, and the final page comes back short rather than empty.** An `offset` beyond that window is refused as `invalid_arguments` (it is capped at 9999 in this schema), but a page that merely runs past the ceiling from inside the window is silently truncated instead — `offset: 9999, limit: 2` returns one result. So a short page near the ceiling is not proof the catalog is exhausted; narrow the filters instead of paging on.\n\nRemoved fields: inside `private_supplier` this server removes `autods_user_id`, `id` and `store_type`, internal details of the supplier's AutoDS account that no tool takes. The `omitted` field beside `data` lists the paths it removed from this answer. The supplier's policy fields (returns, product condition, `map_percent`, restricted marketplaces) stay.\n\nProduct images: the first 20 results' image URLs also arrive in an `images` block beside `data`, rewritten to a ~256px thumbnail where the supplier CDN offers one. A client that renders MCP Apps shows them as a thumbnail grid, which costs no vision tokens; Claude Code, Cursor and MCP Inspector render no widget and show the URLs instead. Either way the full-size URLs stay in `data`. To have the model *judge* a picture rather than show it, read one product with `get_product_by_id` and set `include_images` there. Each entry also carries a `link` to that product's page in the AutoDS web app: a client that renders the grid makes the thumbnail clickable, and the URL is in the block either way, so it can be offered to the user as a plain link.",
       "tags": [
         "products"
       ],
@@ -22,6 +22,23 @@
         "readOnlyHint": true,
         "destructiveHint": false
       },
+      "omit": [
+        {
+          "path": "results.*.private_supplier.autods_user_id",
+          "reason": "internal_detail",
+          "detail": "Another AutoDS user's account id: the Marketplace supplier's (RD-182, staging Marketplace search 2026-11-27)."
+        },
+        {
+          "path": "results.*.private_supplier.id",
+          "reason": "internal_detail",
+          "detail": "The supplier's internal record id. No tool takes it (RD-182)."
+        },
+        {
+          "path": "results.*.private_supplier.store_type",
+          "reason": "internal_detail",
+          "detail": "Which platform the supplier's own store runs on. Of no use to the user choosing a product (RD-182)."
+        }
+      ],
       "images": {
         "item_path": "results",
         "image_paths": [
@@ -247,7 +264,7 @@
       "path": "/products/{product_id}",
       "summary": "Get a single product by its id.",
       "description": "",
-      "notes": "Read-only. Returns the full product document for the given product id (24-character hex string), with prices in the user's currency. For price and shipping to any other destination, call `get_product_regions`: this answer covers one region only. `region` is the listing's own destination (its \"Ships To\" region): each listing has one fixed region, and it does not follow the user's \"Ships To\" setting, so a US listing reads `\"region\": \"US\"` even when that setting is Spain — that is not an error. `shipping_array` is shipping to that one region only. `warehouse` and `available_warehouses` are where the product ships from, not destinations. A winning product the caller is not entitled to see (no Product Finding Hub add-on) is refused upstream with a redirect, which this tool reports as an `upstream_error` about an \"unexpected redirect\" — that error means the entitlement is missing, not that the id is wrong or the service is down, so do not retry it and do not report a fault: say the product needs the Product Finding Hub add-on. `get_winning_products` still returns the limited free set without it.\n\nProduct images: this product's gallery (up to 8 images) also arrives in an `images` block beside `data`, each rewritten to a ~256px thumbnail where the supplier CDN offers one. A client that renders MCP Apps shows it as a card with a clickable gallery, at no vision-token cost; the others show the URLs. The full-size URLs stay in `data` either way — `images` (the gallery), `imgUrl` (the hero) and `variations[].img_url` (per variation). Set `include_images: true` only when the model itself has to judge a picture — it attaches base64 thumbnails and does cost vision tokens. The block also carries a `link` to this product's page in the AutoDS web app: a client that renders the card makes the title clickable, and the URL is in the block either way.",
+      "notes": "Read-only. Returns the full product document for the given product id (24-character hex string), with prices in the user's currency. For price and shipping to any other destination, call `get_product_regions`: this answer covers one region only. `region` is the listing's own destination (its \"Ships To\" region): each listing has one fixed region, and it does not follow the user's \"Ships To\" setting, so a US listing reads `\"region\": \"US\"` even when that setting is Spain — that is not an error. `shipping_array` is shipping to that one region only. `warehouse` and `available_warehouses` are where the product ships from, not destinations. A winning product the caller is not entitled to see (no Product Finding Hub add-on) is refused upstream with a redirect, which this tool reports as an `upstream_error` about an \"unexpected redirect\" — that error means the entitlement is missing, not that the id is wrong or the service is down, so do not retry it and do not report a fault: say the product needs the Product Finding Hub add-on. `get_winning_products` still returns the limited free set without it.\n\nRemoved fields: this server removes `url` (the supplier's page), `productIdentifiers` (UPC/EAN), `viewCount` and `importCount` (AutoDS usage counts), the internal ranking fields `rankCoefficient`, `spvParam`, `healthParam`, `meta` and `createdAtReal`, and inside `privateSupplier` the fields `autods_user_id`, `id` and `store_type`. The `omitted` field beside `data` lists the paths it removed from this answer. None of them is needed to import the product: `upload_products` takes the supplier id `idOnSite` and the site from `siteName`, and the import fills the identifiers by itself. When the user wants to open the product, give them the AutoDS `link` from the `images` block, not a supplier link.\n\nProduct images: this product's gallery (up to 8 images) also arrives in an `images` block beside `data`, each rewritten to a ~256px thumbnail where the supplier CDN offers one. A client that renders MCP Apps shows it as a card with a clickable gallery, at no vision-token cost; the others show the URLs. The full-size URLs stay in `data` either way — `images` (the gallery), `imgUrl` (the hero) and `variations[].img_url` (per variation). Set `include_images: true` only when the model itself has to judge a picture — it attaches base64 thumbnails and does cost vision tokens. The block also carries a `link` to this product's page in the AutoDS web app: a client that renders the card makes the title clickable, and the URL is in the block either way.",
       "tags": [
         "products"
       ],
@@ -267,6 +284,68 @@
         "readOnlyHint": true,
         "destructiveHint": false
       },
+      "omit": [
+        {
+          "path": "url",
+          "reason": "protected",
+          "detail": "The supplier's page. For an AutoDS Marketplace product it is the supplier's Shopify admin URL, which shows the supplier's shop domain; for other sites it says no more than `siteName` + `idOnSite`. `upload_products` takes the bare supplier id, so the import does not need it (RD-182)."
+        },
+        {
+          "path": "productIdentifiers",
+          "reason": "protected",
+          "detail": "UPC/EAN/ISBN. Lets a copy of our catalog be joined to other catalogs; the import fills them by itself (RD-182)."
+        },
+        {
+          "path": "viewCount",
+          "reason": "protected",
+          "detail": "How many AutoDS users viewed the product: our own usage data, available nowhere else (RD-182)."
+        },
+        {
+          "path": "importCount",
+          "reason": "protected",
+          "detail": "How many AutoDS users imported the product: our own usage data (RD-182)."
+        },
+        {
+          "path": "privateSupplier.autods_user_id",
+          "reason": "internal_detail",
+          "detail": "Another AutoDS user's account id: the Marketplace supplier's (RD-182)."
+        },
+        {
+          "path": "privateSupplier.id",
+          "reason": "internal_detail",
+          "detail": "The supplier's internal record id. No tool takes it (RD-182)."
+        },
+        {
+          "path": "privateSupplier.store_type",
+          "reason": "internal_detail",
+          "detail": "Which platform the supplier's own store runs on (RD-182)."
+        },
+        {
+          "path": "rankCoefficient",
+          "reason": "internal_detail",
+          "detail": "Internal ranking score of the catalog (RD-182)."
+        },
+        {
+          "path": "spvParam",
+          "reason": "internal_detail",
+          "detail": "Internal relevance score (RD-182)."
+        },
+        {
+          "path": "healthParam",
+          "reason": "internal_detail",
+          "detail": "Internal product health score (RD-182)."
+        },
+        {
+          "path": "meta",
+          "reason": "internal_detail",
+          "detail": "The breakdown of the ranking points (`rankPointsFor…`) behind `rankCoefficient` (RD-182)."
+        },
+        {
+          "path": "createdAtReal",
+          "reason": "internal_detail",
+          "detail": "A second creation timestamp kept by the catalog pipeline; `createdAt` stays (RD-182)."
+        }
+      ],
       "images": {
         "image_paths": [
           "images.*",
@@ -319,7 +398,7 @@
       "path": "/products/{product_id}/similar",
       "summary": "Get products similar to the given product.",
       "description": "",
-      "notes": "Read-only. Returns {results: [...]} of products similar to the given product id (same region/categories, excluding winning and deleted products), preferring the same private supplier. Up to ~20 results. They are listings in the given product's \"Ships To\" region; for a result's price and shipping in the other regions, call `get_product_regions` with its `_id`.\n\nEach result is a product card, not the full document: this server removes `description`, `variations` and the `images` gallery from every result, and the `omitted` field beside `data` lists what was removed. The upstream sends the full document for every result, and one page measured over 250 KB — mostly scraped image galleries. What stays is enough to choose from: `_id`, `title`, `img_url` (the main image), `product_details` (min/max price and shipping), the supplier, the categories and the `url`. For one product's description, variations or full gallery, call `get_product_by_id` with its `_id`.\n\nProduct images: the first 20 results' main images also arrive in an `images` block beside `data`, rewritten to a ~256px thumbnail where the supplier CDN offers one. A client that renders MCP Apps shows them as a thumbnail grid, which costs no vision tokens; Claude Code, Cursor and MCP Inspector render no widget and show the URLs instead. The full-size main image stays in `data` as `img_url`. To have the model *judge* a picture rather than show it, read one product with `get_product_by_id` and set `include_images` there. Each entry also carries a `link` to that product's page in the AutoDS web app: a client that renders the grid makes the thumbnail clickable, and the URL is in the block either way, so it can be offered to the user as a plain link.",
+      "notes": "Read-only. Returns {results: [...]} of products similar to the given product id (same region/categories, excluding winning and deleted products), preferring the same private supplier. Up to ~20 results. They are listings in the given product's \"Ships To\" region; for a result's price and shipping in the other regions, call `get_product_regions` with its `_id`.\n\nEach result is a product card, not the full document: this server removes `description`, `variations`, `item_specific` and the `images` gallery from every result, and the `omitted` field beside `data` lists what was removed. The upstream sends the full document for every result, and one page measured over 250 KB — mostly scraped image galleries. It also removes the fields `get_product_by_id` removes: `url` (the supplier's page), `product_identifiers` (UPC/EAN), `view_count`, `import_count`, the internal ranking fields `rank_coefficient`, `spv_param`, `health_param` and `created_at_real`, and inside `private_supplier` the fields `autods_user_id`, `id` and `store_type`. What stays is enough to choose from and to import: `_id`, `id_on_site` and `site_name` (what `upload_products` takes), `title`, `img_url` (the main image), `product_details` (min/max price and shipping), the supplier and the categories. For one product's description, variations, item specifics or full gallery, call `get_product_by_id` with its `_id`. When the user wants to open a product, give them the AutoDS `link` from the `images` block, not a supplier link.\n\nProduct images: the first 20 results' main images also arrive in an `images` block beside `data`, rewritten to a ~256px thumbnail where the supplier CDN offers one. A client that renders MCP Apps shows them as a thumbnail grid, which costs no vision tokens; Claude Code, Cursor and MCP Inspector render no widget and show the URLs instead. The full-size main image stays in `data` as `img_url`. To have the model *judge* a picture rather than show it, read one product with `get_product_by_id` and set `include_images` there. Each entry also carries a `link` to that product's page in the AutoDS web app: a client that renders the grid makes the thumbnail clickable, and the URL is in the block either way, so it can be offered to the user as a plain link.",
       "tags": [
         "products"
       ],
@@ -357,6 +436,67 @@
           "reason": "available_from_tool",
           "see": "get_product_by_id",
           "detail": "Supplier HTML, 10-30 KB per page of results on staging (RD-146)."
+        },
+        {
+          "path": "results.*.item_specific",
+          "reason": "available_from_tool",
+          "see": "get_product_by_id",
+          "detail": "Size, colour and similar specs. Not needed to choose between similar products; the larger part of what was left of the answer on staging (RD-182)."
+        },
+        {
+          "path": "results.*.url",
+          "reason": "protected",
+          "detail": "The supplier's page; for a Marketplace product the supplier's Shopify admin URL. Same as on `get_product_by_id` (RD-182)."
+        },
+        {
+          "path": "results.*.product_identifiers",
+          "reason": "protected",
+          "detail": "UPC/EAN/ISBN. Same as `productIdentifiers` on `get_product_by_id` (RD-182)."
+        },
+        {
+          "path": "results.*.view_count",
+          "reason": "protected",
+          "detail": "How many AutoDS users viewed the product: our own usage data (RD-182)."
+        },
+        {
+          "path": "results.*.import_count",
+          "reason": "protected",
+          "detail": "How many AutoDS users imported the product: our own usage data (RD-182)."
+        },
+        {
+          "path": "results.*.private_supplier.autods_user_id",
+          "reason": "internal_detail",
+          "detail": "Another AutoDS user's account id: the Marketplace supplier's (RD-182)."
+        },
+        {
+          "path": "results.*.private_supplier.id",
+          "reason": "internal_detail",
+          "detail": "The supplier's internal record id. No tool takes it (RD-182)."
+        },
+        {
+          "path": "results.*.private_supplier.store_type",
+          "reason": "internal_detail",
+          "detail": "Which platform the supplier's own store runs on (RD-182)."
+        },
+        {
+          "path": "results.*.rank_coefficient",
+          "reason": "internal_detail",
+          "detail": "Internal ranking score of the catalog (RD-182)."
+        },
+        {
+          "path": "results.*.spv_param",
+          "reason": "internal_detail",
+          "detail": "Internal relevance score (RD-182)."
+        },
+        {
+          "path": "results.*.health_param",
+          "reason": "internal_detail",
+          "detail": "Internal product health score (RD-182)."
+        },
+        {
+          "path": "results.*.created_at_real",
+          "reason": "internal_detail",
+          "detail": "A second creation timestamp kept by the catalog pipeline; `created_at` stays (RD-182)."
         }
       ],
       "images": {
@@ -383,7 +523,7 @@
       "path": "/products/recommended/{product_id}",
       "summary": "Get products recommended for the given product.",
       "description": "",
-      "notes": "Read-only. Returns {results: [...], total_results} of products recommended for the given product id, with prices in the user's currency. Each result is the product's listing for one \"Ships To\" region; for its price and shipping in the other regions, call `get_product_regions` with its `_id`. Use `offset`/`limit` for pagination (default limit 10, max 50).\n\nProduct images: the first 20 results' image URLs also arrive in an `images` block beside `data`, rewritten to a ~256px thumbnail where the supplier CDN offers one. A client that renders MCP Apps shows them as a thumbnail grid, which costs no vision tokens; Claude Code, Cursor and MCP Inspector render no widget and show the URLs instead. Either way the full-size URLs stay in `data`. To have the model *judge* a picture rather than show it, read one product with `get_product_by_id` and set `include_images` there. Each entry also carries a `link` to that product's page in the AutoDS web app: a client that renders the grid makes the thumbnail clickable, and the URL is in the block either way, so it can be offered to the user as a plain link.",
+      "notes": "Read-only. Returns {results: [...], total_results} of products recommended for the given product id, with prices in the user's currency. Each result is the product's listing for one \"Ships To\" region; for its price and shipping in the other regions, call `get_product_regions` with its `_id`. Use `offset`/`limit` for pagination (default limit 10, max 50).\n\nRemoved fields: this server removes each result's `url` (the supplier's page), and `autodsProductId` and `parentId`, which repeat the result's `_id` and the id you asked with. The `omitted` field beside `data` lists the paths it removed from this answer. `idOnSite` and `siteName` stay, and they are what `upload_products` takes. When the user wants to open a product, give them the AutoDS `link` from the `images` block, not a supplier link.\n\nProduct images: the first 20 results' image URLs also arrive in an `images` block beside `data`, rewritten to a ~256px thumbnail where the supplier CDN offers one. A client that renders MCP Apps shows them as a thumbnail grid, which costs no vision tokens; Claude Code, Cursor and MCP Inspector render no widget and show the URLs instead. Either way the full-size URLs stay in `data`. To have the model *judge* a picture rather than show it, read one product with `get_product_by_id` and set `include_images` there. Each entry also carries a `link` to that product's page in the AutoDS web app: a client that renders the grid makes the thumbnail clickable, and the URL is in the block either way, so it can be offered to the user as a plain link.",
       "tags": [
         "products"
       ],
@@ -418,6 +558,23 @@
         "readOnlyHint": true,
         "destructiveHint": false
       },
+      "omit": [
+        {
+          "path": "results.*.url",
+          "reason": "protected",
+          "detail": "The supplier's page. Says no more than `siteName` + `idOnSite`, and `upload_products` takes the bare supplier id (RD-182)."
+        },
+        {
+          "path": "results.*.autodsProductId",
+          "reason": "duplicate",
+          "detail": "Equal to the result's `_id` in every result of the staging answer of 2026-11-27 (RD-182)."
+        },
+        {
+          "path": "results.*.parentId",
+          "reason": "duplicate",
+          "detail": "The `product_id` the call was made with, repeated on every result (staging, 2026-11-27, RD-182)."
+        }
+      ],
       "images": {
         "item_path": "results",
         "image_paths": [

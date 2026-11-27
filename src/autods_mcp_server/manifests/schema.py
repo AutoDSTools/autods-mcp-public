@@ -173,7 +173,7 @@ class ImagesBlock(BaseModel):
     links: list[LinkBlock] = Field(default_factory=list)
 
 
-OmitReason = Literal["duplicate", "internal_detail", "available_from_tool", "credential"]
+OmitReason = Literal["duplicate", "internal_detail", "available_from_tool", "credential", "protected"]
 
 
 class OmitEntry(BaseModel):
@@ -191,7 +191,11 @@ class OmitEntry(BaseModel):
 
     ``reason`` is the closed set of reasons a field may be removed for, and
     ``detail`` is the evidence in words, for the reviewer: which answers showed
-    the field was a duplicate, what the credential is. ``see`` names the tool
+    the field was a duplicate, what the credential is. ``protected`` (RD-182)
+    is a field that has value outside AutoDS — to someone copying our catalog —
+    and that the model does not need: our own usage counts, catalog-matching
+    keys such as UPC/EAN, the supplier's page URL. The user still sees it in
+    the AutoDS web app. ``see`` names the tool
     that returns the removed data, and is required exactly when ``reason`` is
     ``available_from_tool`` — the boot lint checks that the tool is served.
     """

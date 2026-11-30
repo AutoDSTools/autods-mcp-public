@@ -84,8 +84,12 @@ class FixedQueryError(ValueError):
     """An operation's ``fixed_query`` collides with a parameter, or is never sent."""
 
 
-class ParameterPatternError(ValueError):
-    """A parameter's ``pattern`` is not on a string, does not compile, or is not anchored."""
+class ParameterConstraintError(ValueError):
+    """A parameter constraint would check nothing, or would not boot.
+
+    A ``pattern`` that is not on a string, does not compile, or is not anchored
+    (RD-69); a ``maximum`` that is not on an int parameter (RD-203).
+    """
 
 
 # The parameter a ``handler: "playbook"`` operation takes. Its ``enum`` is the
@@ -120,6 +124,8 @@ def build_input_model(operation: ManifestOperation) -> type[BaseModel]:
     for parameter in operation.parameters:
         py_type = _SCHEMA_TYPE_TO_PY.get(parameter.schema_type, str)
         constraints: dict[str, Any] = {"pattern": parameter.pattern} if parameter.pattern else {}
+        if parameter.maximum is not None:
+            constraints["le"] = parameter.maximum  # RD-203: emitted as JSON Schema ``maximum``
         if parameter.required:
             fields[parameter.name] = (py_type, Field(description=parameter.description or None, **constraints))
         else:
@@ -378,30 +384,35 @@ def _assert_fixed_query_usable(operation: ManifestOperation) -> None:
         )
 
 
-def _assert_patterns_usable(operation: ManifestOperation) -> None:
-    """Reject a parameter ``pattern`` that would check nothing, or not boot (RD-69).
+def _assert_parameter_constraints_usable(operation: ManifestOperation) -> None:
+    """Reject a parameter ``pattern`` or ``maximum`` that would check nothing, or not boot (RD-69, RD-203).
 
-    Three shapes, each of which looks like a guard in review. A pattern on a
-    non-string parameter has nothing to match. One that does not compile would
+    Three pattern shapes, each of which looks like a guard in review. A pattern on
+    a non-string parameter has nothing to match. One that does not compile would
     fail the validator build with an error that names no operation. And an
     unanchored one is a *search*, so ``[0-9a-f]{32}`` accepts any string that
     merely contains 32 hex characters — including the id it exists to keep out.
+    A ``maximum`` must be on an ``int`` parameter.
 
     Raises:
-        ParameterPatternError: at boot, like the other manifest lints.
+        ParameterConstraintError: at boot, like the other manifest lints.
     """
     for parameter in operation.parameters:
+        where = f"Operation '{operation.operation_id}' parameter '{parameter.name}'"
+        # RD-203: a ``maximum`` on anything but an int would compare nothing useful
+        # (or fail the validator build with an error that names no operation).
+        if parameter.maximum is not None and parameter.schema_type != "int":
+            raise ParameterConstraintError(f"{where} sets 'maximum' on a '{parameter.schema_type}' parameter.")
         if not parameter.pattern:
             continue
-        where = f"Operation '{operation.operation_id}' parameter '{parameter.name}'"
         if parameter.schema_type != "str":
-            raise ParameterPatternError(f"{where} sets 'pattern' on a '{parameter.schema_type}' parameter.")
+            raise ParameterConstraintError(f"{where} sets 'pattern' on a '{parameter.schema_type}' parameter.")
         try:
             re.compile(parameter.pattern)
         except re.error as error:
-            raise ParameterPatternError(f"{where} has a 'pattern' that does not compile: {error}.") from error
+            raise ParameterConstraintError(f"{where} has a 'pattern' that does not compile: {error}.") from error
         if not (parameter.pattern.startswith("^") and parameter.pattern.endswith("$")):
-            raise ParameterPatternError(
+            raise ParameterConstraintError(
                 f"{where} has an unanchored 'pattern'; it would accept any value that merely contains a match."
             )
 
@@ -415,7 +426,7 @@ def build_tools(operations: list[ManifestOperation], playbooks: PlaybookRegistry
         _assert_business_errors_usable(operation)
         _assert_handler_or_upstream(operation, playbooks)
         _assert_fixed_query_usable(operation)  # RD-95
-        _assert_patterns_usable(operation)  # RD-69
+        _assert_parameter_constraints_usable(operation)  # RD-69, RD-203
         assert_images_usable(operation)  # RD-92
         assert_omit_usable(operation, served)  # RD-146
     return [to_tool(operation, playbooks) for operation in operations]

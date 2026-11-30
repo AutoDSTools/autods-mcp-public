@@ -383,6 +383,15 @@ answers badly when wrong — the TikTok Analytics `product_id` (32 lowercase hex
 characters) and `internal_id` (digits), where the wrong one is a 500 on two
 endpoints and an empty list on the third.
 
+An `int` parameter may carry a `maximum` (RD-203). It goes into `inputSchema`
+the same way, so a larger value is refused as `invalid_arguments` before
+anything is sent. Unlike `pattern`, it narrows what the upstream would accept,
+on purpose: it caps `limit` at 50 on the catalog list tools whose page size is
+a query parameter (`get_winning_products`, `get_recommended_products`,
+`get_tiktok_products`, `get_tiktok_product_videos`), so one call cannot copy a
+large part of the catalog. `search_products` has the same cap in its
+`body_schema`. The parameter `description` states the cap too.
+
 Each operation's path/query/header parameters (plus a free-form JSON `body`
 when present) are converted into a pydantic model whose JSON schema becomes
 the tool's `inputSchema`.
@@ -403,7 +412,8 @@ of `handler` / `base_url_key`; (6) the six playbook lints (below); (7) a
 operation carries no `fixed_query`; (8) every `omit` path (below) is well formed,
 gives its reason, names a served tool in `see` when the data is available there,
 and its operation's `notes` mention the `omitted` field; (9) a parameter
-`pattern` is on a `str` parameter, compiles, and is anchored with `^…$`.
+`pattern` is on a `str` parameter, compiles, and is anchored with `^…$`;
+(10) a parameter `maximum` is on an `int` parameter.
 
 #### Destructive tools
 
@@ -516,10 +526,12 @@ recovery hint this way.
 #### Removing fields from a response (RD-146)
 
 `data` is the upstream payload as it was sent, with one exception: an operation
-can name fields the server **removes** before answering. It is for two cases
-only — an answer too big for a client to hold, and a credential the model must
-never see — and only where no upstream parameter can ask for less (`projection`
-on `list_products` is the preferred tool when it exists).
+can name fields the server **removes** before answering. It is for three cases
+only — an answer too big for a client to hold, a credential the model must
+never see, and (RD-182) a field that helps someone copy our catalog while the
+model and the user's next step do not need it — and only where no upstream
+parameter can ask for less (`projection` on `list_products` is the preferred
+tool when it exists).
 
 ```json
 "omit": [
@@ -536,8 +548,11 @@ on `list_products` is the preferred tool when it exists).
   segment is the key removed from every dict the rest addresses, so it cannot be
   `*`. There is deliberately no "keep only these fields" form: it would silently
   drop every field the upstream adds later.
-- `reason` is one of `duplicate`, `internal_detail`, `available_from_tool` or
-  `credential`. `detail` is the evidence, for the reviewer. `see` names the tool
+- `reason` is one of `duplicate`, `internal_detail`, `available_from_tool`,
+  `credential` or `protected`. `protected` (RD-182) is a field that has value
+  outside AutoDS, to someone copying our catalog, and that the model does not
+  need: our usage counts, UPC/EAN, the supplier's page URL. The user still sees
+  it in the web app. `detail` is the evidence, for the reviewer. `see` names the tool
   that returns the removed data, and is required with `available_from_tool`.
 - Removal runs **after** `business_errors` and `images` have read the full
   payload, so an error code or a picture can never be trimmed away first. The
@@ -551,9 +566,18 @@ These tools use it today:
 
 | Tool | Removed | Why |
 |---|---|---|
-| `get_similar_products` | `results.*.images`, `.variations`, `.description` | each result is a full product document; one page measured 267 KB on staging, mostly image galleries. `get_product_by_id` returns them |
+| `get_similar_products` | `results.*.images`, `.variations`, `.description`, `.item_specific` | each result is a full product document; one page measured 267 KB on staging, mostly image galleries. `get_product_by_id` returns them |
+| `get_similar_products` | `results.*.url`, `.product_identifiers`, `.view_count`, `.import_count`, `.rank_coefficient`, `.spv_param`, `.health_param`, `.created_at_real`, `.private_supplier.autods_user_id` / `.id` / `.store_type` | the same fields as `get_product_by_id` below, in snake_case |
+| `get_product_by_id` | `url`, `productIdentifiers`, `viewCount`, `importCount` | protected (RD-182): the supplier's page (for a Marketplace product, the supplier's Shopify admin URL), UPC/EAN, and our own usage counts. The import takes the bare supplier id, and the notes point the model to the AutoDS `link` in the `images` block |
+| `get_product_by_id` | `rankCoefficient`, `spvParam`, `healthParam`, `meta`, `createdAtReal`, `privateSupplier.autods_user_id` / `.id` / `.store_type` | internal detail: ranking scores, and the Marketplace supplier's account ids |
+| `search_products` | `results.*.private_supplier.autods_user_id`, `.id`, `.store_type` | internal detail: the Marketplace supplier's account ids. The policy fields stay |
+| `get_recommended_products` | `results.*.url`, `.autodsProductId`, `.parentId` | `url` is protected; the other two repeat `_id` and the requested id |
+| `get_tiktok_products`, `get_tiktok_product_details` | `seller_image`, `is_blurred`, `is_saved`, `origin_category_id`, `top_sales_in_origin_category`, the four `*_updated_at` (under `products.*` on the list) | internal detail of the data pipeline and the web app's table. Every sales window, `gained_units_sold` and both ids stay |
+| `get_tiktok_product_overview` | `legend` on every point of the four series | chart label text that repeats `x` and `y`; about half the answer |
+| `search_1688_offers_by_image` | `data.*.start_request`, `.response_received`, `.scraping_time`, `.same_response_counter`, `.same_response_since`, `.sold_by_seller_id`, `.prime`, `.prime_pantry` | scraper bookkeeping, and Amazon fields that are empty on 1688 |
 | `get_store_quote`, `list_store_quotes`, `set_store_quote_shipping_option`, `request_manual_sourcing` | `shipping_options` (`results.*.shipping_options` on the list) | all four answer the same store-quote record; the upstream repeats every option in this list several times, and `list_store_quote_shipping_options` returns each once |
 | `get_1688_product_details` | `data.*.variations.*.shipping_by_region.US`, `data.*.shipping_by_region.US` | a copy of `shipping`, which the upstream fills from exactly this key. Other countries stay. One 20-variation offer went from 378 KB to 199 KB on staging |
+| `get_1688_product_details` | the five scraper bookkeeping fields as on the search, `data.*.variations.*.scraped`, `data.*.item_input_id`, `data.*.variations.*.url` | scraper bookkeeping, the offer id again, and the offer's `url` repeated per variation. Variation ids, attributes and shipping `extras` stay |
 | `get_current_user` | `*.intercom_user_jwt` | credential |
 | `get_marketplace_settings` | every field but `region` and `currency`: `id`, `cognitoUsername`, `language`, `approvalStatus`, `denialCause` and the eight `is*` onboarding flags | internal detail: ids, and the state of the Marketplace *supplier* program, which the model reads as facts about the user's account (`isOneStoreConnected: false` next to a list of stores) |
 | `list_stores_api` | `*.store.autods_store_token`, `*.store.ebay_eias` | credentials |
@@ -1130,7 +1154,8 @@ and each was measured on staging:
   really is included.
 - **Paging stops at 10,000 results.** Past `offset + limit = 10000` the upstream
   answers 500, so the tool answers `upstream_error`. A product row is about 2 KB,
-  so the notes ask for pages of 20 or fewer.
+  so the notes ask for pages of 20 or fewer. A `limit` above 50 is refused before
+  the call as `invalid_arguments` (RD-203).
 
 **The table draws a thumbnail grid and the details read a product card**, like the
 catalogue tools. Each cell links to the product's TikTok Analytics page in the web

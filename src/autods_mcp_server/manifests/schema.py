@@ -173,7 +173,7 @@ class ImagesBlock(BaseModel):
     links: list[LinkBlock] = Field(default_factory=list)
 
 
-OmitReason = Literal["duplicate", "internal_detail", "available_from_tool", "credential"]
+OmitReason = Literal["duplicate", "internal_detail", "available_from_tool", "credential", "protected"]
 
 
 class OmitEntry(BaseModel):
@@ -191,7 +191,11 @@ class OmitEntry(BaseModel):
 
     ``reason`` is the closed set of reasons a field may be removed for, and
     ``detail`` is the evidence in words, for the reviewer: which answers showed
-    the field was a duplicate, what the credential is. ``see`` names the tool
+    the field was a duplicate, what the credential is. ``protected`` (RD-182)
+    is a field that has value outside AutoDS — to someone copying our catalog —
+    and that the model does not need: our own usage counts, catalog-matching
+    keys such as UPC/EAN, the supplier's page URL. The user still sees it in
+    the AutoDS web app. ``see`` names the tool
     that returns the removed data, and is required exactly when ``reason`` is
     ``available_from_tool`` — the boot lint checks that the tool is served.
     """
@@ -222,6 +226,12 @@ class ManifestParameter(BaseModel):
     # anchored (``^…$``) — a JSON Schema pattern is a search, so an unanchored
     # one accepts any string that merely contains a match. Both are boot lints.
     pattern: str = ""
+    # RD-203: a JSON Schema ``maximum`` for an ``int`` parameter, emitted into the
+    # tool ``inputSchema`` the same way as ``pattern``, so a larger value is
+    # ``invalid_arguments`` before anything is sent. It caps the page size of the
+    # list tools whose ``limit`` is a query parameter: one call must not be able
+    # to copy a large part of the catalog. Only on an ``int`` — a boot lint.
+    maximum: int | None = None
 
 
 class ManifestOperation(BaseModel):

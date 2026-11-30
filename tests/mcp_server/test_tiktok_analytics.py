@@ -23,7 +23,7 @@ import pytest
 
 from autods_mcp_server.manifests import build_registry, load_manifests
 from autods_mcp_server.manifests.schema import ManifestOperation
-from autods_mcp_server.tools import ParameterPatternError, build_tools
+from autods_mcp_server.tools import ParameterConstraintError, build_tools
 from tests.mcp_server.conftest import mcp_client_session
 
 TIKTOK_OPS = (
@@ -282,7 +282,7 @@ def test_a_parameter_pattern_that_would_check_nothing_is_refused(parameter, mess
             "parameters": [parameter],
         }
     )
-    with pytest.raises(ParameterPatternError, match=message):
+    with pytest.raises(ParameterConstraintError, match=message):
         build_tools([operation])
 
 

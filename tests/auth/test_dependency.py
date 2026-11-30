@@ -4,9 +4,11 @@ Exercises the 401-with-WWW-Authenticate path on missing/bad/expired
 tokens and the happy path with a freshly minted, signed JWT.
 """
 
+import base64
 from typing import Annotated, Any
 
 import httpx
+import jwt as pyjwt
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
@@ -76,6 +78,34 @@ def test_malformed_authorization_header_returns_401(client: TestClient) -> None:
 
 def test_bad_token_returns_401_with_challenge(client: TestClient) -> None:
     response = client.get("/whoami", headers={"Authorization": "Bearer not.a.jwt"})
+    _assert_bearer_challenge(response, expected_error="invalid_token")
+
+
+def _nested_header_token(depth: int = 5000) -> str:
+    header = '{"a":' * depth + "1" + "}" * depth
+    segment = base64.urlsafe_b64encode(header.encode()).rstrip(b"=").decode()
+    return f"{segment}.e30.sig"
+
+
+def test_a_deeply_nested_header_returns_401_not_500(client: TestClient) -> None:
+    """RD-205 (GHSA-8wjv-2p76-3863): the header is parsed before any signature
+    check, so this is reachable without credentials."""
+    response = client.get("/whoami", headers={"Authorization": f"Bearer {_nested_header_token()}"})
+    _assert_bearer_challenge(response, expected_error="invalid_token")
+
+
+def test_a_recursion_error_from_the_header_parser_returns_401(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PyJWT 2.15 already wraps the error as ``DecodeError``, so the test above
+    passes without our clause. This one raises the bare ``RecursionError`` that
+    older PyJWT let out, so it fails if ``verify_token`` stops catching it."""
+
+    def raise_recursion(_token: str) -> dict[str, Any]:
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(pyjwt, "get_unverified_header", raise_recursion)
+    response = client.get("/whoami", headers={"Authorization": "Bearer a.b.c"})
     _assert_bearer_challenge(response, expected_error="invalid_token")
 
 

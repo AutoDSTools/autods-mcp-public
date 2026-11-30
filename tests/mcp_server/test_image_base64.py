@@ -39,9 +39,11 @@ from structlog.testing import capture_logs
 
 from autods_mcp_server import mcp_transport
 from autods_mcp_server.image_fetch import (
+    _ALLOWED_FORMATS,
     _CONCURRENCY,
     _MAX_CONCURRENT_FETCHES,
     MAX_DECODE_PIXELS,
+    _encode,
     fetch_thumbnails,
 )
 from autods_mcp_server.images import BASE64_EDGE_PX, INCLUDE_IMAGES_ARG, MAX_IMAGES
@@ -306,6 +308,45 @@ async def test_bytes_that_are_not_an_image_are_dropped() -> None:
     assert batch.thumbnails == []
     assert batch.requested == 1
     assert "0 of 1 thumbnails" in (batch.note or "")
+
+
+async def test_a_format_outside_the_allow_list_is_dropped_like_an_undecodable_image() -> None:
+    """RD-205: ``Image.open`` may pick only JPEG, PNG, WEBP and GIF, so a TIFF
+    never reaches its decoder. Pillow reads a real TIFF fine, so this fails if
+    the ``formats`` list is removed."""
+    buffer = io.BytesIO()
+    Image.new("RGB", (60, 60), (10, 20, 30)).save(buffer, format="TIFF")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url).endswith(".tif"):
+            return httpx.Response(200, content=buffer.getvalue(), headers={"content-type": "image/tiff"})
+        return httpx.Response(200, content=_png(60, 60), headers={"content-type": "image/png"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        batch = await fetch_thumbnails(
+            client,
+            ["https://images.autods.com/1.tif", "https://images.autods.com/2.png"],
+            timeout_seconds=1,
+            max_bytes=1_000_000,
+            deadline_seconds=5,
+        )
+
+    assert len(batch.thumbnails) == 1
+    assert "1 of 2 thumbnails" in (batch.note or "")
+
+
+def test_an_mpo_still_opens_through_the_jpeg_entry() -> None:
+    """RD-205: the ``formats`` allow-list does not keep MPO out. Pillow's JPEG
+    factory turns a multi-picture JPEG into an ``MpoImageFile`` on its own. This
+    pins that, so the comment on ``_ALLOWED_FORMATS`` stays true; if Pillow
+    changes it, update the comment and CLAUDE.md, not just this test."""
+    buffer = io.BytesIO()
+    first = Image.new("RGB", (40, 40), (1, 2, 3))
+    first.save(buffer, format="MPO", save_all=True, append_images=[Image.new("RGB", (40, 40), (4, 5, 6))])
+
+    with Image.open(io.BytesIO(buffer.getvalue()), formats=_ALLOWED_FORMATS) as image:
+        assert image.format == "MPO"
+    assert _encode(buffer.getvalue()) is not None
 
 
 async def test_genuine_png_bytes_under_an_image_jpeg_content_type_still_decode() -> None:

@@ -781,7 +781,11 @@ manifest description promises has quietly changed.
 "desc"}, "limit": 2, "filters": [{"name": "search_query", "value": "phone holder",
 "value_type": "string", "op": "search"}]}}`
 → `data.results` is a non-empty list; `data.region` and `data.currency` are present.
-This is where the `results[]._id` P3 kept comes from.
+This is where the `results[]._id` P3 kept comes from. Every result still has
+`id_on_site` and `site_name` (what W1 imports with). On a result with a
+`private_supplier` (R13.2's Marketplace search has them), that object has no
+`autods_user_id`, `id` or `store_type`, and `omitted` beside `data` lists those
+paths (RD-204). Any of the three still present means the removal stopped running.
 
 **R6 — `get_winning_products`** `{"offset": 0, "limit": 2, "sort": "-created_at"}`
 → `data.results` is a list. Without the Product Finding Hub add-on this is the
@@ -789,7 +793,12 @@ limited free set — still a pass. Grade it against what P4 established; don't
 re-derive the entitlement here.
 
 **R7 — `get_product_by_id`** `{"product_id": "<the P3 id>"}`
-→ the full product document, with `id` equal to what you asked for.
+→ the full product document, with `id` equal to what you asked for, and with
+`idOnSite` and `siteName` present. It carries no `url`, `productIdentifiers`,
+`viewCount`, `importCount`, `rankCoefficient`, `spvParam`, `healthParam`, `meta` or
+`createdAtReal`, and `omitted` lists the ones the upstream sent (RD-204). A `url`
+holding a `myshopify.com/admin` address is a **fail**: it is a supplier's shop
+domain reaching the client. The `images` block still carries the gallery and a `link`.
 An `upstream_error` about an *unexpected redirect* on a **winning** product means the
 caller lacks the Product Finding Hub add-on — expected per P4, not a fault, and not a
 retry. The same error on the P3 id (a normal catalog product) **is** a failure.
@@ -834,7 +843,11 @@ the search finds these tools.
 → `data.results` is a list of product cards: every result has `_id`, `title`,
 `img_url` and `product_details`, and **none** has `images`, `variations` or
 `description` — the server removes those (RD-146), and `omitted` beside `data` lists
-the three paths with `see: "get_product_by_id"`. Note the answer's size in the report:
+the three paths with `see: "get_product_by_id"`. Since RD-204 no result has
+`item_specific` (also `see: "get_product_by_id"`), `url`, `product_identifiers`,
+`view_count`, `import_count` or the internal ranking fields, and no
+`private_supplier` has `autods_user_id`; every result still has `id_on_site` and
+`site_name`. Note the answer's size in the report:
 it should stay in the tens of KB for any product (staging measured 19–41 KB). A
 result that still carries one of the three fields, or an answer in the hundreds of KB,
 is a failure — that is the size a client cuts or loses. The `images` block must still
@@ -842,7 +855,9 @@ show one thumbnail per result, taken from each result's `img_url`; an empty cell
 result that has an `img_url` is a failure.
 
 **R9 — `get_recommended_products`** `{"product_id": "<the P3 id>", "limit": 1}`
-→ `data.results` is a list and `data.totalResults` is present.
+→ `data.results` is a list and `data.totalResults` is present. Each result has
+`_id`, `idOnSite` and `siteName`, and no `url`, `autodsProductId` or `parentId`;
+`omitted` lists the three paths (RD-204).
 
 **R10 — `get_bulk_action_items`** `{"store_ids": "<id>", "bulk_action_id": 1, "body":
 {"limit": 1}}`
@@ -1191,8 +1206,9 @@ environment. Each is polled, so run them at the documented cadence (first poll
 `"full_scrape": false`.
 → every answer is `ok: true` with `data` holding `data`, `scraper_error`,
 `no_info` and `not_in_db`. It ends in one of three ways, and only the first is a
-pass on its own: `data.data` non-empty, where every offer has a bare numeric `id`
-and a `similarity_score`; a `business_error` beside `data` whose `code` also
+pass on its own: `data.data` non-empty, where every offer has a bare numeric `id`,
+a `similarity_score` and a `url`, and none has `scraping_time`, `start_request` or
+`prime` (RD-204: `omitted` lists the scraper fields); a `business_error` beside `data` whose `code` also
 appears in `data.scraper_error.error_code`; or the ceiling. On an error or the
 ceiling, repeat with the product's **next** image, as the notes tell an agent to —
 the first image often matches nothing. Every image of the product ending without
@@ -1218,7 +1234,10 @@ last step. No variation, and not the offer itself, may carry a `US` key inside
 `data.*.shipping_by_region.US` with reason `duplicate` (RD-146 follow-up). A `US`
 key still present means the removal stopped running. An empty `shipping` means the
 path now removes more than it should. Any other country key in
-`shipping_by_region` must still be there. Note the answer's size in the report:
+`shipping_by_region` must still be there. Since RD-204 the offer also has no
+`scraping_time`, `start_request` or `item_input_id`, no variation has `url` or
+`scraped`, and every variation still has its `attributes` and its shipping
+`extras`. Note the answer's size in the report:
 about 200 KB for 20 variations is expected today (staging measured 378 KB before the
 removal). Much larger means an agent may lose the answer to its own response cap.
 
@@ -1305,15 +1324,20 @@ that is otherwise well formed) is a finding.
 → `data` is `{quantity, products}` with at most 3 products. Each carries a
 32-character hex `id` and a 19-digit `internal_id`, and every `commission_rate` is
 10 or more. A `commission_rate` below 10, or null, is a **fail**: the filter is a
-percentage and the parameter text says so. Take the first row's two ids.
+percentage and the parameter text says so. No row has `seller_image`, `is_blurred`,
+`is_saved` or a `*_updated_at` field, while every row keeps its 60d/90d windows and
+`gained_units_sold`; `omitted` lists the removed paths (RD-204). Take the first
+row's two ids.
 
 *R19.2 — details.* `get_tiktok_product_details` `{"product_id": "<the row's id>"}`
 → one object with the same `id`, plus `all_images`, `product_score_norm`,
-`related_videos_qty` and `affiliates_qty`.
+`related_videos_qty` and `affiliates_qty`, and without the fields R19.1 says are
+removed.
 
 *R19.3 — overview.* `get_tiktok_product_overview` `{"product_id": "<the row's id>"}`
 → `gained_units_sold` has exactly 7 points, the last one dated **yesterday** (UTC).
-A point dated today means the documented end of the range has moved.
+A point dated today means the documented end of the range has moved. No point in
+any of the four series has a `legend`; each still has `x` and `y` (RD-204).
 Then read the `end_date` parameter's description off the handshake: it must say the
 video and affiliate counts **do** include that day. They cover one day more than the
 series, and without that sentence a user comparing them with the daily figures gets

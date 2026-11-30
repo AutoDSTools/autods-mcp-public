@@ -26,6 +26,11 @@ make release-checks    # docs/release-checks.md section S against a deployed hos
 make release-checks-c  # section C: the handshake payload, diffed against this checkout's manifests
 ```
 
+The `Dockerfile` installs with `uv sync --no-default-groups`, not `--no-dev`
+(RD-205): `default-groups` lists both `dev` and `test`, and `--no-dev` drops only
+`dev`, so pytest, fakeredis and lupa used to ship in the production image.
+`uv export --frozen --no-default-groups` shows what the image gets.
+
 `release-checks-c` needs a token (`MCP_TOKEN`, or the `E2E_COGNITO_*` password
 grant) and must be run **from the released commit** — the diff has two sides, so
 from any other commit it reports the checkout's own manifests as drift.
@@ -1270,6 +1275,16 @@ reads them.
   images** above for the measurements. The one that will get "cleaned up" is the draft
   ordering, because reordering `_encode` leaves the output byte-identical; that is what
   the subprocess peak-RSS test exists to catch.
+- **`_encode` opens only JPEG, PNG, WEBP and GIF** (RD-205). Without `formats=` in
+  `Image.open`, any supplier CDN can send bytes that reach every Pillow decoder — TIFF,
+  FPX, DCX, JPEG 2000 — which is where most Pillow security fixes land. Any other
+  format is dropped like an undecodable image. Add a format to `_ALLOWED_FORMATS` only
+  after seeing it in a real product answer;
+  `test_a_format_outside_the_allow_list_is_dropped_like_an_undecodable_image` fails if
+  the list is removed. MPO is the exception: the JPEG factory turns a multi-picture
+  JPEG into an `MpoImageFile` whatever `formats` says. That is harmless (its frames
+  use the same libjpeg decoder), but do not list MPO as blocked;
+  `test_an_mpo_still_opens_through_the_jpeg_entry` fails if Pillow changes this.
 - **The base64 fetch is allowed exactly what the widget's CSP is allowed, and the check
   runs per redirect hop** (RD-92). `is_allowed_origin` is built from
   `resource_domains()` — the same list `_meta.ui.csp.resourceDomains` declares — so the

@@ -69,6 +69,14 @@ async def verify_token(token: str, *, jwks: JWKSClient, settings: Settings) -> C
         header = pyjwt.get_unverified_header(token)
     except pyjwt.PyJWTError as exc:
         raise MalformedToken(f"Could not parse JWT header: {exc}") from exc
+    except RecursionError as exc:
+        # RD-205: this runs on any bearer token, before the signature check. A
+        # deeply nested JSON header makes the parser raise ``RecursionError``,
+        # which is not a ``PyJWTError``, so without this clause an
+        # unauthenticated request ends in a 500 instead of a 401. PyJWT 2.15
+        # fixes it upstream; the clause stays so a pin downgrade or a new parser
+        # path cannot bring the 500 back.
+        raise MalformedToken("Could not parse JWT header: nested too deeply") from exc
 
     kid = header.get("kid")
     if not kid:

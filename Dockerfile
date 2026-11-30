@@ -30,15 +30,18 @@ COPY pyproject.toml uv.lock* ./
 # `|| uv sync ...` fallback never actually rescued anything — when the lock was
 # unreadable both branches failed alike — it only stood ready to ship an image
 # built from an unpinned resolve.
+# `--no-default-groups`, not `--no-dev` (RD-205): `--no-dev` drops only the
+# `dev` group, and `default-groups` in pyproject also lists `test`, so pytest,
+# fakeredis and lupa used to ship in the production image.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-install-project --no-dev
+    uv sync --frozen --no-install-project --no-default-groups
 
 # Now copy the project source and install the package itself.
 COPY src ./src
 COPY manifests ./manifests
 COPY README.md ./README.md
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev
+    uv sync --frozen --no-default-groups
 
 EXPOSE 8000
 

@@ -129,6 +129,20 @@ _MAX_REDIRECTS = 5
 # failure and its URL still reaches the client.
 MAX_DECODE_PIXELS = 25_000_000
 
+# The only decoders ``Image.open`` may pick (RD-205). Without the list it tries
+# every format Pillow knows, so any supplier CDN can reach the TIFF, FPX, DCX
+# and JPEG 2000 decoders — the ones most Pillow security fixes are in. Product
+# photos on the CDNs we fetch from are these four. Any other format raises
+# ``UnidentifiedImageError`` and is dropped like any undecodable image. Adding a
+# format here widens what hostile bytes can reach; do it only for a format seen
+# in a real product answer.
+#
+# MPO is NOT kept out by this list. Pillow's JPEG factory turns a JPEG with a
+# multi-picture header into an ``MpoImageFile`` whatever ``formats`` says. Its
+# frames still go through libjpeg, the same decoder as a plain JPEG, so this
+# opens nothing new; ``test_an_mpo_still_opens_through_the_jpeg_entry`` pins it.
+_ALLOWED_FORMATS = ("JPEG", "PNG", "WEBP", "GIF")
+
 # Decodes run here rather than in ``asyncio.to_thread``'s default executor. That
 # pool sizes itself from ``os.cpu_count()``, which reports the *node's* CPUs
 # inside a container (measured: 32, against a 1300m quota), and it is shared with
@@ -262,7 +276,7 @@ def _encode(raw: bytes) -> Thumbnail | None:
       of a full-size one.
     """
     try:
-        with Image.open(io.BytesIO(raw)) as image:
+        with Image.open(io.BytesIO(raw), formats=_ALLOWED_FORMATS) as image:
             image.draft("RGB", (BASE64_EDGE_PX, BASE64_EDGE_PX))
             # Measured *after* the draft, which is the whole point: ``draft``
             # rewrites ``size`` to what libjpeg will actually hand back, so a

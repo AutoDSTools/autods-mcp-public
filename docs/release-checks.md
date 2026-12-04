@@ -396,6 +396,17 @@ known cold-cache case: `initialize` resolves identity synchronously upstream and
 exceed the client's ~10s connect timeout. Note it as upstream latency, not an auth
 failure — but if it reproduces on **every** connect, it is a regression.
 
+The client's own tool list can be out of date after a reconnect. On production
+0.17.1, two new tools were missing from the client's list while C3 showed them on
+the server. When C3 has a tool and the client does not, that is the client, not the
+release: call the missing tool through the script instead, and read
+`structuredContent`:
+
+```bash
+MCP_TOKEN=$(uv run python scripts/mcp_token.py <alias>) MCP_URL=<the environment's URL> \
+  uv run python scripts/mcp_call.py <operation_id> '<arguments as JSON>'
+```
+
 **C3 — Handshake payload.** In the connected session, list the tools.
 Expected: exactly the tools the manifests register — `make release-checks-c` derives
 that set and asserts it, so there is deliberately **no count written down here**; a
@@ -620,6 +631,15 @@ identifier as a full product URL, and `new_products[].asin` accepts either form.
 rejected upstream.
 *If the first product has no `idOnSite`,* try the next P3 result; after three,
 `skipped (no catalog product exposed a supplier id)` and W1 does not run.
+*Check `siteName` before taking a P3 product.* Only amazon, aliexpress and walmart
+have a `buy_site_id` W1 accepts, and on staging P3 often returns nothing but
+`shopify` products. An upload of one of those (tried with `buy_site_id` 32) answers
+200 and then does nothing: its bulk item stays at `total_results: 0` until W2 runs
+out of attempts, and W3 and W5 are skipped. If no P3 result is on one of the three
+sites, run `search_products` once more with the R5 body plus
+`{"name": "site_name", "value": "aliexpress,amazon", "value_type": "list", "op": "in"}`
+and take the product from that answer. Before W1, check it is in stock with
+`get_product_by_id` (`variations[].variation_details[].in_stock`).
 
 **P7 — Pre-existing drafts** (only if W will run). `list_products` on the P5 store
 with `product_status: 1` → record the draft ids that already exist.
@@ -659,6 +679,11 @@ runs and still grades the data.
 *Note it if* the only client to hand is Claude Desktop over a remote connector or
 Claude Code — neither renders a widget, so "no grid appeared" there is the
 documented behaviour and not a finding.
+One exception was seen once and not checked again: the desktop app's Code tab,
+calling the tools through this environment's **claude.ai connector** (not through
+the `autods-public-staging` alias), showed the grids on 0.12.0 (2026-09-25). It is
+a useful extra look when no web session is open, but it does not replace R15.2,
+which is graded on claude.ai web only.
 
 **P10 — A sourcing request to read.** `list_store_quotes` on the P2 stores with
 `{"store_ids": "<ids>", "body": {"limit": 5}}` → for the first result record `id`,
@@ -1414,6 +1439,9 @@ finding as a job that never lands, and only W3 depends on the result.
 "op": "in", "value_type": "list", "value_list": ["<draft ids>"]}]}}`
 → returns a `bulk_action`; poll it the same way (same bounded schedule as W2).
 **Never omit `filters`** — that publishes every draft in the store.
+Grade W3 by reading the store, not by the poll: `list_products` on the P5 store with
+`product_status: 2` must show the published products. On 0.17.1 the publish poll
+answered `total_results: 0` on every attempt while the product did go live.
 
 The draft ids must be the ones **W1 created**, identified by diffing against the
 draft list P7 recorded. If W2 was inconclusive, or you cannot tell the new drafts
@@ -1715,7 +1743,11 @@ emits zero events, `release:autods-mcp-public@<version>` legitimately matches
 nothing, and that is a `skipped (no event in this environment to carry the tag)` —
 **not** a pass, and not a fault either. Only an environment that *did* error owes
 you a release tag, and a tag reading an *older* version there is the finding this
-check exists for.
+check exists for — but only on an event raised **after** the deploy finished. Old
+pods keep serving until the rollout ends, so an event from just before or during it
+correctly carries the previous release. Take the deploy time from the server's
+`sentry_initialized` log lines: one per worker, each carrying the `release` it
+started with.
 
 Use the `sentry` MCP server — the one that answers for `sentry.autods.com`. A
 connector named "Sentry" that points at `sentry.io` or `mcp.sentry.dev` is the
@@ -1882,6 +1914,11 @@ Widen the window to cover the deploy, not just the run — the flood this catche
 happens when traffic arrives, which may be well before the checks. Scanning ~3
 hours is ~200 objects and takes several minutes, so run it in the background rather
 than under a short `timeout`; a killed scan (exit 143) is not a pass.
+
+Those numbers are for staging. Production writes far more: a 24-hour production
+window was ~11,000 objects, and that scan was still running after an hour. On
+production, scan about one hour around the deploy (about 400 objects, a few minutes),
+and ask the human before starting a wider window.
 
 An empty result is the pass, and it now distinguishes itself from a mistake: the
 footer says whether the window held `request` events that a filter excluded, or

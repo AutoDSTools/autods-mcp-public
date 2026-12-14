@@ -103,7 +103,7 @@ spec:
     # logical database on a Redis cluster that other services also use — a
     # keyspace inside someone else's Resource (§ 3).
     - resource:default/aws-cognito
-    - resource:default/redis-platform
+    - resource:default/redis-common
 
 # =============================================================================
 # THIRD-PARTY APIs CONSUMED BY THIS SERVICE (§ 1, § 2, § 8)

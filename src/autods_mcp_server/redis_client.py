@@ -26,10 +26,18 @@ def create_redis(settings: Settings) -> Redis | None:
 
     ``protocol=2`` pins RESP2. redis-py >= 6 defaults to RESP3, whose connection
     handshake issues ``HELLO 3`` — a command only added in Redis 6.0. Our Redis
-    is 5.x, which rejects it with ``unknown command HELLO`` and fails every
+    was 5.x, which rejects it with ``unknown command HELLO`` and fails every
     connection, so the rate limiter silently falls open. RESP2 needs no ``HELLO``
     and the limiter uses no RESP3 feature, so this is a safe, deliberate pin.
+
+    ``REDIS_USER``/``REDIS_PASSWORD`` authenticate as an ACL user (ElastiCache).
+    Credentials in the URL itself take precedence over them.
     """
     if not settings.redis_url:
         return None
-    return Redis.from_url(settings.redis_url, decode_responses=True, protocol=2)
+    credentials = {}
+    if settings.redis_user:
+        password = settings.redis_password.get_secret_value() if settings.redis_password else ""
+        credentials = {"username": settings.redis_user, "password": password}
+    client = Redis.from_url(settings.redis_url, decode_responses=True, protocol=2, **credentials)
+    return client

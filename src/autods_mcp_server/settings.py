@@ -9,7 +9,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Self
 
-from pydantic import Field, computed_field, model_validator
+from pydantic import Field, SecretStr, computed_field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -152,6 +152,9 @@ class Settings(BaseSettings):
     # per-process. Required in staging/prod (validated below); optional in
     # local, where an unset value falls back to an in-process limiter.
     redis_url: str | None = Field(default=None, validation_alias="REDIS_URL")
+    # ElastiCache ACL user (COMMON-REDIS secret). Used only when the URL carries no user of its own.
+    redis_user: str | None = Field(default=None, validation_alias="REDIS_USER")
+    redis_password: SecretStr | None = Field(default=None, validation_alias="REDIS_PASSWORD")
 
     # Per-user rate-limit ceilings (token buckets keyed by ``user.sub``). Both
     # apply simultaneously — a call is allowed only if it fits under both.

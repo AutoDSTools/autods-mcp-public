@@ -238,6 +238,7 @@ All settings come from environment variables. See
 | `MCP_MANIFEST_DIR` | no (default bundled `manifests/`) | Directory the MCP runtime loads tool manifests from. Point at an empty dir to serve zero tools |
 | `LOG_LEVEL` | no (default `INFO`) | |
 | `REDIS_URL` | yes in non-local | Shared Redis backing the per-user rate limiter (`redis://` / `rediss://`). Unset in local falls back to an in-process limiter |
+| `REDIS_USER`, `REDIS_PASSWORD` | no | ACL user for `REDIS_URL` (ElastiCache); used only when the URL carries no credentials of its own |
 | `RATE_LIMIT_PER_MINUTE` | no (default `60`) | Per-user token-bucket ceiling; `0` disables this bucket |
 | `RATE_LIMIT_PER_HOUR` | no (default `1000`) | Per-user token-bucket ceiling; `0` disables this bucket |
 | `IMAGE_FETCH_TIMEOUT_SECONDS` | no (default `5`) | Per-**operation** timeout on the opt-in base64 thumbnail path (`include_images: true`), passed to httpx. On a streamed body its read timeout restarts on every chunk, so this does **not** bound how long a download lasts — that is the deadline below |

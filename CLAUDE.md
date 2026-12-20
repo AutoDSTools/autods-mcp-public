@@ -225,8 +225,8 @@ double charge.
 
 The consequence: a `create_1688_sourcing_request` step **must** carry
 `incomplete_alone` and an `on_failure` block naming `list_store_quotes` as `verify_with`,
-or the server will not boot — step 7 of `tiktok_to_sourced_product` (RD-110) does — and
-the same holds for any playbook step calling `request_manual_sourcing`.
+or the server will not boot — step 7 of `tiktok_to_sourced_product` (RD-110) did, until
+that playbook was removed — and the same holds for any playbook step calling `request_manual_sourcing`.
 
 **`request_manual_sourcing` is annotated the same way, and RD-94's text says the
 opposite.** The ticket called it "a free request" and set `destructiveHint: false` on
@@ -481,31 +481,28 @@ same rule and same reason as `business_error` and `playbook`:
    entirely; `"default_on"` is reserved for the one shape where the *model* must
    judge the picture rather than the user choosing from a set.
 
-**Two tools offer the base64 opt-in: `get_product_by_id` and
-`search_1688_offers_by_image`.** The four discovery grids shipped with `"opt_in"` and were changed to `"off"`, which is a
+**One tool offers the base64 opt-in: `get_product_by_id`.** (The offer image
+search, `search_1688_offers_by_image`, also offered it; that tool was removed after
+it was misused in an attack — see **Removed: the offer image search** below.) The
+four discovery grids shipped with `"opt_in"` and were changed to `"off"`, which is a
 decision worth not quietly reverting. Every one of them returns a *set the user
 picks from* — the case the widget serves at zero vision tokens — so the flag
 there mostly buys a model that sets it out of habit and pays ~1,620 vision
 tokens, on that turn and on every turn after it, since the blocks stay in the
 conversation. Judging a picture is a per-product act, so it lives on the
 per-product read. `list_products` is `"off"` for a different reason (~51% of its
-images are scraper-bucket originals with no small variant). The offer image search (RD-95) is the one grid that has it, and it is
-`"opt_in"`, not `"default_on"`: its whole job is comparing pictures, so it is the
-one set where the *model* may need to judge "is this really the same item?" — but
-the common case is still the user picking an offer from the grid, which never
-needs it, and a default-on flag would charge the vision tokens on every finished
-search. `test_include_images_is_advertised_only_where_there_is_an_image_surface`
+images are scraper-bucket originals with no small variant).
+`test_include_images_is_advertised_only_where_there_is_an_image_surface`
 asserts the set, so a change here fails loudly rather than drifting.
 
-**The two supplier grids (RD-95) are a picker, and neither links anywhere.** The
-offer search draws one thumbnail per offer captioned with its title; the details
+**The supplier grid (RD-95) is a picker, and it links nowhere.** The details
 read draws the offer's **variations**, captioned with `attributes.*` — the first
 attribute value, usually the colour — because that is what the user matches
 against their own variations, and keyed by the `<offer>_<sku>` id the sourcing
 request takes. A 1688 offer has no page in the AutoDS web app, so no route in
 `product_links` fits and the cells are not clickable; the offer's `url` is in
-`data`. The grid shows no price or score, which is why the search's `notes` tell
-the agent to list the offers in text in the same order. 1688 images come from
+`data`. (The removed offer image search had a second grid, one thumbnail per
+offer.) 1688 images come from
 `cbu01.alicdn.com`, inside the existing `alicdn` family: its `_220x220.jpg`
 variant was measured working (~17 KB against ~110 KB), and the host is covered by
 the `*.alicdn.com` CSP entry. The details read's `/img/ibank/` URLs also need the
@@ -778,27 +775,21 @@ Six boot lints, all fatal, all with a rejection test in `tests/mcp_server/test_p
    envelope-hint check: the tail carries the same names under a tighter cap, so it always
    overruns first (pinned by `test_the_tail_cap_subsumes_the_merged_hint_cap`).
 
-Two playbooks ship. `product_import` is the RD-100 pilot. `tiktok_to_sourced_product`
-(RD-110) is the chain RD-88 exists for: `get_tiktok_products` → `upload_products` →
-`get_bulk_action_items` → `list_products` → `search_1688_offers_by_image` →
-`get_1688_product_details` → `create_1688_sourcing_request` → `list_store_quotes`. Four
-things about it a later edit must keep:
+One playbook ships: `product_import`, the RD-100 pilot.
 
-- **Step 3 is the bulk poll, not `find_product_by_buy_id`.** The lookup cannot see an
-  import that ended at 99, so it would read "not yet" to the ceiling and lose the
-  failure reason. It appears only as step 2's `verify_with`, for the case where
-  `upload_products` returned no `bulk_action.id`.
-- **`linked` is not the end.** The last check is a `list_products` read of each
-  variation's `active_buy_item.item_id_on_site` (RD-94: `linked` is set even when a
-  pairing matched nothing). It lives in `done_when` and the body, not as a ninth step:
-  lint 3 forbids `list_products` twice, and step 4 is where the images and the
-  variation ids come from. Don't drop step 4 to make room.
-- **`ask_user` is set on exactly two steps**: 2 (a blind retry duplicates a live
-  listing) and 7 (a blind retry may charge a second credit).
-  `test_the_sourcing_chain_declares_its_two_risky_writes` pins that.
-- **`incomplete_alone` has about 40 characters here, not 200.** The envelope hint cap is
-  measured over the whole serialized hint, and this chain's long name appears in it
-  twice, so most of the 200 is already used. The lint names the step that overruns.
+### Removed: the offer image search and the sourcing playbook
+
+`search_1688_offers_by_image` (RD-95, `GET /offers/scan`) was removed after it was
+misused in an attack. The `tiktok_to_sourced_product` playbook (RD-110) went with it:
+the search was its step 5, and lint 1 refuses to boot a playbook that names an
+unregistered operation. Without the search the chain has no way to find an offer id,
+so keeping a shorter chain would have been a chain that cannot finish. Both are in git
+history. If the tool comes back, restore the playbook from the same commit, together
+with its tests (the sourcing-chain tests in `test_playbooks.py`, the shared-step tests
+that ran on the committed files, and the `search_1688_offers_by_image` samples in
+`tests/mcp_server/data/`). `test_the_offer_search_by_image_is_not_served` fails on
+purpose when it comes back, so that the return is a decision and not an accident.
+`get_1688_product_details` stays; its offer id now comes from the user.
 
 `then[]` appears in both lint 1 and lint 3 on purpose, because the references a playbook
 makes do not share one domain. `requires[].from_operation` and `on_failure.verify_with`
@@ -815,8 +806,8 @@ was invisible.
 
 ### An operation in several chains gets a vaguer hint, never a guessed one
 
-One operation can be a step of several playbooks — `upload_products` is step 1 of the
-plain import and a middle step of the sourcing chain. Nothing in a request says which
+One operation can be a step of several playbooks — `upload_products` was step 1 of the
+plain import and a middle step of the (now removed) sourcing chain. Nothing in a request says which
 chain the caller is following, and the transport is stateless, so there is no session
 that could have remembered. Both result-carried hints therefore give the specific step
 **only** when the operation belongs to exactly one chain:
@@ -831,16 +822,14 @@ that could have remembered. Both result-carried hints therefore give the specifi
   declares no `on_failure` contributes nothing — a missing declaration is not evidence
   that retrying is safe — but is still named.
 
-Since RD-110 this runs on the committed files: `upload_products`, `get_bulk_action_items`
-and `list_products` are steps of both chains. `list_products` is the last step of
-`product_import`, so its hint names only the sourcing chain. **The two files word
-`upload_products`' `verify_with` the same on purpose.** The merged tail keeps a
-`verify_with` only when every chain states the identical `(operation_id, how)` pair, so
-if one file rewords `how`, the merged tail silently loses the clause that stops a
-duplicated upload. `test_the_shared_committed_steps_merge_their_failure_tails` pins the
-clause. The merged tail is capped at 320 characters and also carries both chain names,
-so a longer shared `left_behind` or `how` may not boot; shorten the text rather than
-raising the cap.
+With only `product_import` shipped, no committed operation is in two chains today, and
+the synthetic `_shared_write_env` tests in `test_playbooks.py` are what cover this. When
+a second chain shares a step again, word the shared step's `verify_with` the same in
+both files: the merged tail keeps a `verify_with` only when every chain states the
+identical `(operation_id, how)` pair, so if one file rewords `how`, the merged tail
+silently loses the clause that stops a duplicated write. The merged tail is capped at
+320 characters and also carries every chain name, so a longer shared `left_behind` or
+`how` may not boot; shorten the text rather than raising the cap.
 
 Taking `steps_for(op)[0]` and stating its step number and `incomplete_alone` as fact is
 the tempting alternative and it is a confident lie: an agent in the sourcing chain would
@@ -1196,8 +1185,8 @@ reads them.
   landed** (RD-94). "Retry on failure" is the reflex, and on `create_1688_sourcing_request`
   it is how a user gets charged twice — a transport failure carries no response body at
   all, so nothing in the error says whether the request was accepted. The rule the notes
-  carry, and which the `tiktok_to_sourced_product` playbook (RD-110) repeats as step 7's
-  `on_failure` data: read `list_store_quotes`
+  carry (and which the removed `tiktok_to_sourced_product` playbook repeated as step 7's
+  `on_failure` data): read `list_store_quotes`
   filtered on `product_id` first, and treat a returned request as proof the write landed.
   Keep both copies — tier 2 is the contract and tier 3 arrives at the moment of the
   decision, which prose in `notes` cannot guarantee.

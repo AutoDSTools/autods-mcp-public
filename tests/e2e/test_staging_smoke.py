@@ -66,8 +66,9 @@ PRODUCTS_RESEARCH_OPS = {
     "get_tiktok_product_overview",
     "get_tiktok_product_videos",
 }
-# RD-95: the supplier scans, forwarded to ScrapersAPI through the gateway.
-SCRAPERS_OPS = {"search_1688_offers_by_image", "get_1688_product_details"}
+# RD-95: the supplier scan, forwarded to ScrapersAPI through the gateway. The
+# offer image search was removed after it was misused in an attack.
+SCRAPERS_OPS = {"get_1688_product_details"}
 # Answered locally (RD-100), so it never reaches an upstream.
 LOCAL_OPS = {"get_playbook"}
 ALL_OPS = AUTODS_OPS | PRODUCTS_RESEARCH_OPS | SCRAPERS_OPS | LOCAL_OPS
@@ -103,11 +104,9 @@ _POLL_ATTEMPTS = 4
 
 # RD-95: the supplier scans poll the same way. Measured on staging, an image
 # search answered on its second attempt and a details read on its first; six
-# attempts keeps a slow scan a pass without letting one image hold the suite for
-# the full ~2.5 min, and two images covers the "first image finds nothing" case
-# the notes describe.
+# attempts keeps a slow scan a pass without letting it hold the suite for the
+# full ~2.5 min.
 _SCAN_ATTEMPTS = 6
-_SCAN_IMAGES = 2
 
 # Store-quote statuses that have a supplier offer attached
 # (``docs/polling-conventions.md``). Only these two can answer
@@ -174,17 +173,6 @@ def _first_product_id(data: Any) -> str | None:
                 if isinstance(value, str) and value:
                     return value
     return None
-
-
-def _first_product_images(data: Any) -> list[str]:
-    """The image URLs of the first catalogue result that has any (RD-95)."""
-    results = data.get("results") if isinstance(data, dict) else None
-    for product in results if isinstance(results, list) else []:
-        images = product.get("images") if isinstance(product, dict) else None
-        urls = [url for url in images or [] if isinstance(url, str) and url.startswith("http")]
-        if urls:
-            return urls
-    return []
 
 
 def _first_store_quote(data: Any) -> tuple[int, int, str, str, str] | None:
@@ -294,8 +282,6 @@ async def test_every_registered_op_smoke(staging_app, access_token, staging_conf
 
         # --- ProductsResearch reads (also discover a product id to reuse) ---
         product_id: str | None = None
-        # RD-95: the images of one catalogue product, for the supplier scans.
-        product_images: list[str] = []
 
         # RD-107: `filters` is a required property, and the unfiltered listing is
         # the empty *list* — a body with no `filters` key is refused by the schema
@@ -308,7 +294,6 @@ async def test_every_registered_op_smoke(staging_app, access_token, staging_conf
         _record("search_products", search, failures, frozenset())
         if not search.is_error:
             product_id = _first_product_id((search.structured_content or {}).get("data"))
-            product_images = _first_product_images((search.structured_content or {}).get("data"))
 
         # RD-180: the "Ships To" setting. The search answers with the region and
         # currency it used, which come from this same setting, so the two must agree.
@@ -384,14 +369,12 @@ async def test_every_registered_op_smoke(staging_app, access_token, staging_conf
         _record("get_winning_products", winning, failures, frozenset())
         if product_id is None and not winning.is_error:
             product_id = _first_product_id((winning.structured_content or {}).get("data"))
-        if not product_images and not winning.is_error:
-            product_images = _first_product_images((winning.structured_content or {}).get("data"))
 
         # --- ProductsResearch: TikTok Analytics (RD-69) ---
         await _smoke_tiktok_analytics(call, failures, skipped)
 
         # --- ScrapersAPI: supplier scans (RD-95) ---
-        await _smoke_supplier_scans(call, product_images, failures, skipped)
+        await _smoke_supplier_scans(call, staging_config.sourcing_1688_offer_id, failures, skipped)
 
         # These four need a real product id; a 307 (subscription-gated winning
         # product) is a documented business response for get_product_by_id and
@@ -691,47 +674,18 @@ async def _smoke_tiktok_analytics(call: Any, failures: list[str], skipped: list[
 
 async def _smoke_supplier_scans(
     call: Any,
-    product_images: list[str],
+    offer_id: str | None,
     failures: list[str],
     skipped: list[str],
 ) -> None:
-    """RD-95: an image search driven to real offers, then a details read of one.
+    """RD-95: a details read of one 1688 offer, polled to its answer.
 
-    Read-only on both sides, so it needs no flag. It walks the product's images
-    the way the notes tell an agent to, because the first image often matches
-    nothing. A search that ends in a ``business_error`` or at the ceiling is a
-    skip — a product with no 1688 lookalike is not a server fault — but an
-    ``ok`` answer whose offers do not have the documented shape is a failure.
+    Read-only, so it needs no flag. The offer id comes from
+    ``E2E_SOURCING_1688_OFFER_ID``: the offer image search that used to find one
+    was removed after it was misused in an attack.
     """
-    if not product_images:
-        skipped.extend(f"{op} (no catalogue product image to search with)" for op in sorted(SCRAPERS_OPS))
-        return
-
-    offers: list[Any] = []
-    for image in product_images[:_SCAN_IMAGES]:
-        result = await _poll_scan(
-            call,
-            "search_1688_offers_by_image",
-            {"img_url": image},
-            lambda data: isinstance(data, dict) and bool(data.get("data")),
-        )
-        if result is None:
-            continue
-        _record("search_1688_offers_by_image", result, failures, frozenset())
-        data = None if result.is_error else (result.structured_content or {}).get("data")
-        if isinstance(data, dict) and data.get("data"):
-            offers = data["data"]
-            break
-    if not offers:
-        skipped.extend(
-            f"{op} (no 1688 offer found for the first {_SCAN_IMAGES} product images)" for op in sorted(SCRAPERS_OPS)
-        )
-        return
-
-    best = max(offers, key=lambda offer: offer.get("similarity_score") or 0)
-    offer_id = best.get("id")
-    if not (isinstance(offer_id, str) and offer_id.isdigit() and "similarity_score" in best):
-        failures.append(f"search_1688_offers_by_image: an offer lacks a numeric `id` or `similarity_score`: {best}")
+    if not offer_id:
+        skipped.extend(f"{op} (E2E_SOURCING_1688_OFFER_ID not set)" for op in sorted(SCRAPERS_OPS))
         return
 
     details = await _poll_scan(

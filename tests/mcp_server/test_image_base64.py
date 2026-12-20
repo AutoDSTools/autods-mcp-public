@@ -95,17 +95,15 @@ async def test_include_images_is_advertised_only_where_there_is_an_image_surface
         tools = await session.list_tools()
 
     carries = {tool.name for tool in tools.tools if INCLUDE_IMAGES_ARG in (tool.input_schema.get("properties") or {})}
-    # Two tools: the single-product read, and the offer image search.
+    # One tool: the single-product read. (The RD-95 offer image search also
+    # carried it until that tool was removed after it was misused in an attack.)
     #
     # The four discovery grids render a widget and withhold base64: a result set
     # is something the *user* picks from, which the widget does at zero vision
     # tokens, and offering the flag there mostly buys a model that sets it out of
     # habit and pays ~1,620 tokens on every subsequent turn. Judging a picture is
-    # a per-product act, so the per-product read is where the flag belongs — and
-    # the RD-95 offer search, whose whole job is comparing images, which is the
-    # one set where the *model* may have to judge "is this the same item?". It
-    # stays opt-in there: the user choosing from the grid never needs it.
-    assert carries == {"get_product_by_id", "search_1688_offers_by_image"}
+    # a per-product act, so the per-product read is where the flag belongs.
+    assert carries == {"get_product_by_id"}
     # The offer's variations are matched by their attribute captions, not by
     # the model looking at them, so that grid withholds it too.
     assert "get_1688_product_details" not in carries

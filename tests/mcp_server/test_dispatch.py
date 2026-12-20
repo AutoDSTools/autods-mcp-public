@@ -154,20 +154,9 @@ async def test_supplier_scans_route_to_the_gateway_suppliers_route(mcp_settings,
     registry = build_registry(bundled_manifest_dir)
     dispatcher = _dispatcher(registry, _settings(mcp_settings), handler)
 
-    await dispatcher.dispatch(
-        "search_1688_offers_by_image", {"img_url": "https://cdn.test/a.jpg", "full_scrape": True}, user
-    )
     await dispatcher.dispatch("get_1688_product_details", {"asins": "1048927055094", "full_scrape": False}, user)
 
-    offers, product = seen
-    assert f"{offers.scheme}://{offers.host}{offers.path}" == "https://gw.test/suppliers/offers/scan"
-    assert dict(offers.params) == {
-        "store": "offers_1688",
-        "region": "ALL",
-        "warehouse": "CN",
-        "img_url": "https://cdn.test/a.jpg",
-        "full_scrape": "true",
-    }
+    (product,) = seen
     assert f"{product.scheme}://{product.host}{product.path}" == "https://gw.test/suppliers/products/scan"
     assert dict(product.params) == {
         "store": "alibaba_1688",
@@ -184,7 +173,7 @@ def test_fixed_query_is_never_offered_to_the_model(bundled_manifest_dir) -> None
     """The constants exist so the model cannot choose them. A tool schema that
     listed them would give that choice straight back."""
     registry = build_registry(bundled_manifest_dir)
-    for operation_id in ("search_1688_offers_by_image", "get_1688_product_details"):
+    for operation_id in ("get_1688_product_details",):
         operation = registry.get(operation_id)
         properties = to_tool(operation).input_schema["properties"]
         assert operation.fixed_query

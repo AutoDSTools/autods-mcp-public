@@ -41,9 +41,9 @@ def test_loads_vendored_products_manifest(bundled_manifest_dir: Path) -> None:
     # RD-180's get_marketplace_settings)
     # + 4 TikTok Analytics ops (RD-69, also on ProductsResearch)
     # + 2 users ops (get_current_user, get_user_subscription)
-    # + 2 supplier scan ops (RD-95)
+    # + 1 supplier scan op (RD-95; the offer image search was removed)
     # + 1 locally-served op (get_playbook).
-    assert len(operations) == 32
+    assert len(operations) == 31
     assert all(isinstance(op, ManifestOperation) for op in operations)
 
     op = registry.get("upload_products")

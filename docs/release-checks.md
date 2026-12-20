@@ -475,7 +475,7 @@ confirmation prompts on these.
 
 **C6 — Playbooks are advertised and fetchable.** In the client, check that
 `get_playbook`'s `name` parameter offers an **enum** of playbook names (not a free
-string) — exactly `product_import` and `tiktok_to_sourced_product` — then call
+string) — exactly `product_import` — then call
 `get_playbook '{"name": "product_import"}'`.
 → an `ok: true` envelope whose `data.steps` carries three steps with derived
 `step`/`of` numbers and a non-empty `data.body`. An empty enum, or a `get_playbook`
@@ -483,35 +483,16 @@ that answers `invalid_arguments` for a name the enum itself offered, means the
 playbook files didn't ship in the image — the chain guidance is then silently absent
 for every user even though every other tool works.
 
-*C6.1 — the sourcing runbook (RD-110).* The symptom this guards: a user asks to take a
-TikTok product all the way to a sourced listing, and the agent stops after the import
-(leaving a live listing priced at cost), or stops at `linked` without checking that the
-variations were really linked. Call `get_playbook '{"name": "tiktok_to_sourced_product"}'`.
-→ `data.steps` lists eight steps, `get_tiktok_products` first and `list_store_quotes`
-last, with `get_bulk_action_items` as step 3. `data.done_when` names
-`active_buy_item.item_id_on_site`, not only `linked`. `data.body` states the cadence
-once (~10s, ~15s, 10 attempts, ~2.5 min) and says that a failed request is removed
-rather than marked failed. Step 7 (`create_1688_sourcing_request`) carries
-`on_failure` with `idempotent: false`, `verify_with` on `list_store_quotes` and
-`ask_user: true`. A missing name in the enum, fewer steps, or a `done_when` that ends at
-`linked` is a **fail**: the chain an agent follows would then stop too early.
+The `tiktok_to_sourced_product` playbook (RD-110) was removed together with
+`search_1688_offers_by_image`, its step 5, after that tool was misused in an attack.
+Finding either of them in the handshake is a **fail**.
 
-**C7 — The chain hint reaches the model.** The `get_tiktok_products` description must
-end with `Step 1 of 8 in playbook "tiktok_to_sourced_product" — call get_playbook for
-the full chain.`, and `list_stores_api`'s must carry no such line.
-→ if the tails are missing, agents get no signal that the research call starts a chain
+**C7 — The chain hint reaches the model.** The `upload_products` description must
+end with `Step 1 of 3 in playbook "product_import" — call get_playbook for the full
+chain.`, and `list_stores_api`'s must carry no such line.
+→ if the tails are missing, agents get no signal that the import call starts a chain
 and will stop after it. If a tail appears on a tool that is in no chain, the index is
 wrong.
-
-The shared-step half (live since RD-110 shipped the second playbook): `upload_products`,
-`get_bulk_action_items` and `list_products` are steps of both chains, so each
-description must end with `A step in playbooks "product_import",
-"tiktok_to_sourced_product" — call get_playbook for the full chain.` A successful call's
-`playbook` envelope field carries `in: [...]` with **no** `step` and **no**
-`incomplete_alone` (R10 checks this on `get_bulk_action_items`). A step number or a
-single chain's warning there means the server went back to picking the first match,
-which reads perfectly and is wrong for whichever chain the caller is actually in —
-grade it `fail`, not cosmetic.
 
 **C8 — Resources.** `uv run python scripts/mcp_call.py resources`
 → lists `autods://playbook/<name>` with `text/markdown` for each playbook. An error
@@ -865,12 +846,10 @@ result that has an `img_url` is a failure.
 `total_results: 0` or a documented 4xx; both pass. What must **not** happen is
 `internal_error` or a transport failure.
 On a **2xx** the envelope must also carry a `playbook` sibling of `data` reading
-`{"in": ["product_import", "tiktok_to_sourced_product"], "step_depends_on_chain": true,
-"runbook": …}` — this is a step of two chains, and without that field an agent has
-nothing telling it the import isn't finished when the poll ends. It must carry **no**
-`step` and **no** `incomplete_alone` (see C7). On R3's `list_products` it names only
-`tiktok_to_sourced_product`, because `list_products` is the last step of
-`product_import`. It must **not** appear on R1/R2 (not chain tools at all).
+`{"name": "product_import", "step": "2/3", "next": ["list_products"], …}` — without
+that field an agent has nothing telling it the import isn't finished when the poll
+ends. R3's `list_products` carries **no** `playbook` field, because it is the last
+step of `product_import`. It must **not** appear on R1/R2 (not chain tools at all).
 
 **R11 — Bad input is refused cleanly.** Call `get_product_by_id` with
 `{"product_id": "not-a-hex-id"}` and `list_products` with no `body`.
@@ -997,10 +976,9 @@ Then `get_product_by_id` on one of those `_id`s → `widget: "product-card"` and
 to 8 images on the single item. And `list_products` on P2's store →
 `widget: "product-grid"`.
 
-Also check **where the base64 opt-in is offered**, which is two tools and no
-others: `include_images` is in the schema of `get_product_by_id` and of
-`search_1688_offers_by_image` (the one grid whose job is comparing pictures, RD-95),
-and **absent** from every other grid — `search_products`, `get_winning_products`,
+Also check **where the base64 opt-in is offered**, which is one tool and no
+others: `include_images` is in the schema of `get_product_by_id`, and **absent**
+from every grid — `search_products`, `get_winning_products`,
 `get_similar_products`, `get_recommended_products`, `list_products` and
 `get_1688_product_details`. Finding it on one of those means the withdrawal was
 reverted; a grid is something the user picks from, and the widget already does
@@ -1193,35 +1171,18 @@ agent will present a decision that was already taken — report it. `skipped` pe
 when the request has no offer yet; an `upstream_client_error` on a request at
 `new`/`in_progress` is the documented refusal, not a fault.
 
-**R17 — Supplier scans: "find me a 1688 supplier for this product" (RD-95).** The
-symptom these guard: a user asks for a supplier and the agent answers "none found"
-for a product that has plenty, or keeps polling a scan that already failed, or
-cannot tell which id to source with. Both calls are reads and safe in any
-environment. Each is polled, so run them at the documented cadence (first poll
-~10 s after the first call, then every ~15 s, 10 attempts at most).
+**R17 — Supplier scan: "show me this 1688 offer" (RD-95).** The symptom this
+guards: a user gives a 1688 offer and the agent keeps polling a read that already
+failed, or cannot tell which id to source with. The call is a read and safe in any
+environment. It is polled, so run it at the documented cadence (first poll ~10 s
+after the first call, then every ~15 s, 10 attempts at most).
 
-*R17.1 — the image search.* Take the `images` of R13.2's first Marketplace result
-(or R5's, if R13.2 did not run). Call `search_1688_offers_by_image`
-`{"img_url": "<the first image>", "full_scrape": true}`, then poll with
-`"full_scrape": false`.
-→ every answer is `ok: true` with `data` holding `data`, `scraper_error`,
-`no_info` and `not_in_db`. It ends in one of three ways, and only the first is a
-pass on its own: `data.data` non-empty, where every offer has a bare numeric `id`,
-a `similarity_score` and a `url`, and none has `scraping_time`, `start_request` or
-`prime` (RD-204: `omitted` lists the scraper fields); a `business_error` beside `data` whose `code` also
-appears in `data.scraper_error.error_code`; or the ceiling. On an error or the
-ceiling, repeat with the product's **next** image, as the notes tell an agent to —
-the first image often matches nothing. Every image of the product ending without
-offers is `skipped` with the codes seen, not a fail: a product with no 1688
-lookalike is not a server fault. **Every** scan tool call answering
-`unauthenticated` or `forbidden` while R1–R16 passed is a **fail** — it is the S6
-misroute, and the report should say so.
+*R17.1 — the image search is gone.* `search_1688_offers_by_image` was removed after
+it was misused in an attack. It must not be in the handshake; finding it is a
+**fail**.
 
-A `scraper_error` in `data` with **no** `business_error` beside it is a fail: the
-manifest's error path no longer matches the wire, and an agent is told nothing.
-
-*R17.2 — the offer in full.* Take the offer with the highest `similarity_score`
-from R17.1 and call `get_1688_product_details`
+*R17.2 — the offer in full.* Take the bare offer id from P11 (or `1048927055094`,
+an offer seen on staging, if P11 has none) and call `get_1688_product_details`
 `{"asins": "<its id>", "full_scrape": true}`, then poll with `"full_scrape": false`
 until `data.data["<its id>"]` is present.
 → that entry has `error: null` and a non-empty `variations`, and **every**
@@ -1247,21 +1208,21 @@ That is the upstream's answer to a malformed id, and the check proves the
 per-offer error path reaches the envelope — the one thing on this tool that tells
 an agent to stop, since it has no search-wide error field.
 
+**Every** call answering `unauthenticated` or `forbidden` while R1–R16 passed is a
+**fail** — it is the S6 misroute, and the report should say so.
+
 *R17.3 — the pictures the user picks from.* Two halves, split like R15.
 
-- *The envelope (Claude).* Re-use R17.1's finished answer: beside `data` there
-  must be an `images` block with `widget: "product-grid"`, one `items` entry per
-  offer **in the same order as `data.data`**, each with the offer `id`, the title
-  as `label`, and one URL ending `_220x220.jpg`, and **no** `link` key. On R17.2's
-  answer the block holds one entry per variation, keyed by the `<offer>_<sku>` id
-  and captioned with an attribute value (e.g. a colour), not the offer title. The
-  unfinished polls of R17.1 and R17.2 must carry **no** `images` block at all: an
-  empty grid while the scan runs would read as "no offers".
-- *The rendering (human, claude.ai web only).* Ask *"find a 1688 supplier for
-  <the R13.2 product>"* and look at the answer. A grid of offer thumbnails → pass.
-  Then ask for the details of one offer and check the variation grid shows
-  pictures with colour-like captions. Every variation cell "image unavailable"
-  while the offer grid had pictures → the widget sent a Referer, and alicdn's
+- *The envelope (Claude).* On R17.2's finished answer, beside `data` there must be
+  an `images` block with `widget: "product-grid"`, one entry per variation, keyed
+  by the `<offer>_<sku>` id and captioned with an attribute value (e.g. a colour),
+  not the offer title, and **no** `link` key. The unfinished polls of R17.2 must
+  carry **no** `images` block at all: an empty grid while the read runs would read
+  as "nothing there".
+- *The rendering (human, claude.ai web only).* Ask *"show me the variations of
+  1688 offer <the R17.2 id>"* and check the variation grid shows pictures with
+  colour-like captions. Every variation cell "image unavailable" → the widget
+  sent a Referer, and alicdn's
   `/img/ibank/` path refuses an unknown one (RD-149). It is not the CSP. Quote
   one URL, and check it with `curl -H "Referer: https://example.com/"` (403)
   and without the header (200). Then check that the served widget still carries
@@ -1303,8 +1264,7 @@ like the next step of every import, and an import whose item failed is polled he
 until the ceiling, where its error is lost. Then read `upload_products`' own
 `notes`: they must point at this tool for an upload that errored. And the
 `upload_products` step's failure text in `get_playbook` `{"name": "product_import"}`
-must name `find_product_by_buy_id` in its `verify_with`, not `list_products` — and so
-must step 2 of `{"name": "tiktok_to_sourced_product"}`, with the same `how`.
+must name `find_product_by_buy_id` in its `verify_with`, not `list_products`.
 
 **R19 — TikTok Analytics research: "which TikTok products are selling, and why?"
 (RD-69).** The symptom this guards: a user asks for trending TikTok products and

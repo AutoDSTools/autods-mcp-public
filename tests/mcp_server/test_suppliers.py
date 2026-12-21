@@ -1,7 +1,4 @@
-"""RD-95 — the supplier scan tool, and the ``fixed_query`` field it needs.
-
-The offer search by image (``search_1688_offers_by_image``) was removed after
-it was misused in an attack; ``get_1688_product_details`` is the scan left.
+"""RD-95 — the two supplier scan tools, and the ``fixed_query`` field they need.
 
 Three kinds of check, each against a failure that would otherwise ship silently:
 
@@ -33,7 +30,7 @@ from tests.mcp_server.conftest import mcp_client_session
 
 _SAMPLES = json.loads((Path(__file__).parent / "data" / "scrapers_payload_samples.json").read_text())
 
-SCAN_OPS = ("get_1688_product_details",)
+SCAN_OPS = ("search_1688_offers_by_image", "get_1688_product_details")
 
 # Every ``ScraperErrorCode`` value (``autods_models.scraper_items.errors``). All
 # of them end the poll loop, so an unmapped one would reach the model as a bare
@@ -65,6 +62,7 @@ def registry(bundled_manifest_dir: Path):
 @pytest.mark.parametrize(
     ("operation_id", "sample", "expected"),
     [
+        ("search_1688_offers_by_image", "failed", ["PRODUCT_404"]),
         ("get_1688_product_details", "failed", ["PRODUCT_404"]),
         ("get_1688_product_details", "invalid_id", ["PRODUCT_OOS"]),
     ],
@@ -118,10 +116,13 @@ def test_the_notes_say_every_code_ends_the_loop(registry, operation_id: str) -> 
 # --- the two state reads, documented separately ---------------------------------
 
 
-def test_the_offer_search_by_image_is_not_served(registry) -> None:
-    """Removed after it was misused in an attack. It must stay out until it is
-    deliberately brought back."""
-    assert registry.get("search_1688_offers_by_image") is None
+def test_the_offer_search_documents_its_four_states(registry) -> None:
+    notes = registry.get("search_1688_offers_by_image").notes
+
+    assert "`not_in_db` non-empty: the search was just queued" in notes
+    assert "`no_info` non-empty with `data` empty: the search is running" in notes
+    assert "`data` non-empty: done" in notes
+    assert "`scraper_error` set" in notes
 
 
 def test_the_product_read_does_not_call_not_in_db_the_queued_signal(registry) -> None:
@@ -146,12 +147,21 @@ def test_the_product_read_says_the_ceiling_is_the_only_stop(registry) -> None:
     assert "scraper_error" not in json.dumps(_SAMPLES["get_1688_product_details"])
 
 
+def test_the_offer_search_says_to_try_the_next_image(registry) -> None:
+    """One image finding nothing is common and is not "no supplier"."""
+    notes = registry.get("search_1688_offers_by_image").notes
+
+    assert "NEXT image" in notes
+    assert "every image has come back empty" in notes
+
+
 def test_the_ids_the_sourcing_write_needs_are_named_in_both_shapes(registry) -> None:
     """The bare offer id and the underscore variation id go to two different
     fields of ``create_1688_sourcing_request``, and swapping them links nothing."""
+    offers = registry.get("search_1688_offers_by_image").notes
     details = registry.get("get_1688_product_details").notes
 
-    assert "`alibaba_1688_id` set to the bare offer id" in details
+    assert "`alibaba_1688_id`" in offers
     assert "`link.variations_match[].item_id_on_site`" in details
     sample_variation = _SAMPLES["get_1688_product_details"]["done"]["data"]["1048927055094"]["variations"][0]
     assert sample_variation["id"].startswith("1048927055094_")
@@ -186,6 +196,25 @@ async def test_the_scan_contract_reaches_a_real_client(
 
 
 # --- the pictures the user picks from -------------------------------------------
+
+
+def test_the_offer_grid_shows_each_offer_as_a_small_thumbnail(registry) -> None:
+    """The user picks an offer by looking at it, so the finished search draws a
+    grid: one thumbnail per offer, in ``data`` order (which is the order the
+    notes tell the agent to list them in), keyed by the offer id the next
+    tool takes. 1688's CDN serves the ``_220x220.jpg`` variant — measured,
+    ~17 KB against ~110 KB for the original."""
+    block = extract_images(registry.get("search_1688_offers_by_image"), _SAMPLES["search_1688_offers_by_image"]["done"])
+
+    assert block is not None and block["widget"] == "product-grid"
+    (item,) = block["items"]
+    assert item["id"] == "1048927055094"
+    assert item["label"].startswith("Mobile phone stand")
+    assert item["images"] == [
+        {"url": "https://cbu01.alicdn.com/O1CN01YOBlGs24KtKgOQMCf_!!2219064657373-0-cib.jpg_220x220.jpg"}
+    ]
+    # An offer is not an AutoDS product: there is no web-app page to link to.
+    assert "link" not in item
 
 
 def test_the_variation_grid_is_captioned_with_the_attribute(registry) -> None:

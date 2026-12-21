@@ -64,9 +64,8 @@ async def test_products_manifest_lists_annotated_tools(
     by_name = {tool.name: tool for tool in tools.tools}
     # 8 AutoDSApi ops + 7 store-quote ops + 8 ProductsResearch ops + 4 TikTok
     # Analytics ops (RD-69) + 2 users ops (get_current_user, get_user_subscription)
-    # + 1 supplier scan op (RD-95; the offer image search was removed)
-    # + 1 locally-served op (get_playbook).
-    assert len(by_name) == 31
+    # + 2 supplier scan ops (RD-95) + 1 locally-served op (get_playbook).
+    assert len(by_name) == 32
     tool = by_name["upload_products"]
     assert tool.annotations.title == "Upload Products"
     assert tool.annotations.read_only_hint is False
@@ -359,13 +358,12 @@ async def test_tool_call_forwards_bearer_to_upstream(
         "ok": True,
         "data": {"task_id": "abc"},
         # RD-100: upload_products is a chain step, so the envelope carries the
-        # nudge beside `data`.
+        # nudge beside `data`. RD-110 made it a step of two chains, so the nudge
+        # names both and states no step number.
         "playbook": {
-            "name": "product_import",
-            "step": "1/3",
-            "next": ["get_bulk_action_items"],
-            "incomplete_alone": "Nothing is in the store until the bulk job finishes.",
-            "runbook": 'get_playbook("product_import")',
+            "in": ["product_import", "tiktok_to_sourced_product"],
+            "step_depends_on_chain": True,
+            "runbook": "get_playbook(<the chain you are in, from `in`>)",
         },
     }
     assert captured["url"] == "https://autods-api.test/products/store-1/"

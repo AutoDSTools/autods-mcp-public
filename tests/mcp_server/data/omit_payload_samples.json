@@ -865,5 +865,70 @@
     "gmv_avg": 1091.15,
     "units_sold": 320,
     "gmv": 7638.05
+  },
+  "search_1688_offers_by_image": {
+    "data": [
+      {
+        "id": "581790785175",
+        "title": "Car Anti-Slip Mat Ornament, Feather Car Mat, Silicone Dashboard Mat, Rhinestone-Studded Car Decoration Mat, New Cross-Border Product",
+        "description": "",
+        "url": "https://detail.1688.com/offer/581790785175.html?sk=consign",
+        "img_url": "https://cbu01.alicdn.com/img/ibank/12373806648_587380026.jpg",
+        "all_images": [
+          "https://cbu01.alicdn.com/img/ibank/12373806648_587380026.jpg"
+        ],
+        "dispatched_from": "",
+        "sold_by": "",
+        "sold_by_seller_id": "",
+        "prime": 0,
+        "rating": 4.5,
+        "total_rating": 0,
+        "positive_rating": 0,
+        "prime_pantry": 0,
+        "order_min_qty": 1,
+        "similarity_score": 50.35,
+        "price": 0.39,
+        "in_stock": 1,
+        "in_stock_qty": 999,
+        "shipping": [],
+        "start_request": "2026-11-27T09:33:38.189515",
+        "response_received": "2026-11-27T09:33:47.532251",
+        "scraping_time": 9342,
+        "same_response_counter": null,
+        "same_response_since": null
+      },
+      {
+        "id": "730479353353",
+        "title": "Phone Stand for Bed, Hands-Free Holder for Livestreaming and Binge-Watching, Foldable Height-Adjustable Phone and Tablet Stand for Desk",
+        "description": "",
+        "url": "https://detail.1688.com/offer/730479353353.html?sk=consign",
+        "img_url": "https://cbu01.alicdn.com/O1CN01bczJ8k1HHImXF0qPY_!!2211865670732-0-cib.jpg",
+        "all_images": [
+          "https://cbu01.alicdn.com/O1CN01bczJ8k1HHImXF0qPY_!!2211865670732-0-cib.jpg"
+        ],
+        "dispatched_from": "",
+        "sold_by": "",
+        "sold_by_seller_id": "",
+        "prime": 0,
+        "rating": 5.0,
+        "total_rating": 0,
+        "positive_rating": 0,
+        "prime_pantry": 0,
+        "order_min_qty": 1,
+        "similarity_score": 53.77,
+        "price": 0.43,
+        "in_stock": 1,
+        "in_stock_qty": 999,
+        "shipping": [],
+        "start_request": "2026-11-27T09:33:38.189515",
+        "response_received": "2026-11-27T09:33:47.532251",
+        "scraping_time": 9342,
+        "same_response_counter": null,
+        "same_response_since": null
+      }
+    ],
+    "scraper_error": null,
+    "no_info": [],
+    "not_in_db": []
   }
 }

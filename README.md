@@ -371,7 +371,7 @@ fields the public server needs — two of them per operation:
 One optional field is worth knowing about: `fixed_query` (RD-95), a map of
 query values sent on every call and never offered to the model. It is for an
 endpoint that serves several stores where the tool is only ever about one —
-`store=alibaba_1688` on the 1688 offer read. A value the model must fill with a
+`store=offers_1688` on the image search. A value the model must fill with a
 constant is a value it can fill wrong; and it cannot be written into `path`,
 because httpx replaces a URL's query string when the call adds its own.
 
@@ -574,9 +574,10 @@ These tools use it today:
 | `get_recommended_products` | `results.*.url`, `.autodsProductId`, `.parentId` | `url` is protected; the other two repeat `_id` and the requested id |
 | `get_tiktok_products`, `get_tiktok_product_details` | `seller_image`, `is_blurred`, `is_saved`, `origin_category_id`, `top_sales_in_origin_category`, the four `*_updated_at` (under `products.*` on the list) | internal detail of the data pipeline and the web app's table. Every sales window, `gained_units_sold` and both ids stay |
 | `get_tiktok_product_overview` | `legend` on every point of the four series | chart label text that repeats `x` and `y`; about half the answer |
+| `search_1688_offers_by_image` | `data.*.start_request`, `.response_received`, `.scraping_time`, `.same_response_counter`, `.same_response_since`, `.sold_by_seller_id`, `.prime`, `.prime_pantry` | scraper bookkeeping, and Amazon fields that are empty on 1688 |
 | `get_store_quote`, `list_store_quotes`, `set_store_quote_shipping_option`, `request_manual_sourcing` | `shipping_options` (`results.*.shipping_options` on the list) | all four answer the same store-quote record; the upstream repeats every option in this list several times, and `list_store_quote_shipping_options` returns each once |
 | `get_1688_product_details` | `data.*.variations.*.shipping_by_region.US`, `data.*.shipping_by_region.US` | a copy of `shipping`, which the upstream fills from exactly this key. Other countries stay. One 20-variation offer went from 378 KB to 199 KB on staging |
-| `get_1688_product_details` | `data.*.start_request`, `.response_received`, `.scraping_time`, `.same_response_counter`, `.same_response_since`, `data.*.variations.*.scraped`, `data.*.item_input_id`, `data.*.variations.*.url` | scraper bookkeeping, the offer id again, and the offer's `url` repeated per variation. Variation ids, attributes and shipping `extras` stay |
+| `get_1688_product_details` | the five scraper bookkeeping fields as on the search, `data.*.variations.*.scraped`, `data.*.item_input_id`, `data.*.variations.*.url` | scraper bookkeeping, the offer id again, and the offer's `url` repeated per variation. Variation ids, attributes and shipping `extras` stay |
 | `get_current_user` | `*.intercom_user_jwt` | credential |
 | `get_marketplace_settings` | every field but `region` and `currency`: `id`, `cognitoUsername`, `language`, `approvalStatus`, `denialCause` and the eight `is*` onboarding flags | internal detail: ids, and the state of the Marketplace *supplier* program, which the model reads as facts about the user's account (`isOneStoreConnected: false` next to a list of stores) |
 | `list_stores_api` | `*.store.autods_store_token`, `*.store.ebay_eias` | credentials |
@@ -649,8 +650,8 @@ A client meets a playbook on four channels, by when the text is needed:
   carries no `structuredContent`, so this is the only way to deliver it, and it
   is the half that prevents a duplicated write.
 - **the tool `description` and `instructions`** — one bounded pointer each
-  (`Step 1 of 3 in playbook "product_import" — call get_playbook for the full
-  chain.`) and one generated index line per chain. No step bodies in
+  (`Step 1 of 8 in playbook "tiktok_to_sourced_product" — call get_playbook for
+  the full chain.`) and one generated index line per chain. No step bodies in
   either.
 
 One tool can be a step of several chains, and nothing in a request says which one
@@ -662,17 +663,23 @@ clauses every candidate agrees on — resolving the disagreements towards cautio
 so "not idempotent" wins over "idempotent". A confident wrong answer about what an
 unfinished chain left behind is worse than one extra call.
 
-One playbook ships:
+Two playbooks ship:
 
 | Playbook | Steps | What it is for |
 |---|---|---|
 | `product_import` | `upload_products` → `get_bulk_action_items` → `list_products` | import supplier products and confirm they are in the store |
+| `tiktok_to_sourced_product` (RD-110) | `get_tiktok_products` → `upload_products` → `get_bulk_action_items` → `list_products` → `search_1688_offers_by_image` → `get_1688_product_details` → `create_1688_sourcing_request` → `list_store_quotes` | take a TikTok Analytics product to a live listing with a 1688 supplier and Auto-Order |
 
-A second one, `tiktok_to_sourced_product` (RD-110), took a TikTok Analytics
-product to a live listing with a 1688 supplier. It was removed together with
-`search_1688_offers_by_image`, its step 5, after that tool was misused in an
-attack: without it the chain has no way to find an offer id. Both are in git
-history if the tool comes back.
+The sourcing chain is not done when its last step reads `linked`: that status is
+set even when a pairing matched none of the offer's variations. Its `done_when`
+and runbook require one more `list_products` read, checking each variation's
+`active_buy_item.item_id_on_site`. That read is text, not a ninth step, because an
+operation may appear only once in a chain and `list_products` is already step 4.
+
+`upload_products`, `get_bulk_action_items` and `list_products` are steps of both
+chains, so since RD-110 they get the shared-step hints described above: no step
+number in the envelope hint, and a merged failure tail. `list_products` names only
+the sourcing chain in its hint, because it is the last step of `product_import`.
 
 Playbooks are also mirrored as `autods://playbook/<name>` resources with
 `mimeType: text/markdown`, for hosts that let a user attach a resource:
@@ -680,6 +687,7 @@ Playbooks are also mirrored as `autods://playbook/<name>` resources with
 ```bash
 uv run python scripts/mcp_call.py resources
 uv run python scripts/mcp_call.py get_playbook '{"name":"product_import"}'
+uv run python scripts/mcp_call.py get_playbook '{"name":"tiktok_to_sourced_product"}'
 ```
 
 #### Product images (RD-92)
@@ -1036,18 +1044,15 @@ variations it links nothing, silently. The `notes` say so.
 
 ### Supplier scans (RD-95)
 
-Reading a 1688 offer comes before the sourcing writes above: a full read of the
-offer for its variations. The tool lives in `manifests/suppliers.json` and is
-forwarded to the ScrapersAPI service **through the API gateway**
-(`SCRAPERS_API_BASE_URL`), which swaps the caller's token for the one that
-service accepts.
-
-The image-similarity offer search (`search_1688_offers_by_image`, `GET
-/offers/scan`) was removed after it was misused in an attack. Until it comes back,
-the offer id comes from the user (the number in a 1688 offer page URL).
+Finding a 1688 supplier for a product comes before the sourcing writes above: an
+image-similarity search, then a full read of the chosen offer for its
+variations. Both tools live in `manifests/suppliers.json` and are forwarded to
+the ScrapersAPI service **through the API gateway** (`SCRAPERS_API_BASE_URL`),
+which swaps the caller's token for the one that service accepts.
 
 | Tool | Upstream | Answers |
 |---|---|---|
+| `search_1688_offers_by_image` | `GET /offers/scan` | 1688 offers whose pictures match one product image, each with a `similarity_score` (0–100) to rank by |
 | `get_1688_product_details` | `GET /products/scan` | one offer in full, with `variations[]` whose `id` (`<offer>_<sku>`) is what `create_1688_sourcing_request` takes as `item_id_on_site` |
 
 The store, region and warehouse are the same on every call, so they are sent as
@@ -1055,23 +1060,31 @@ The store, region and warehouse are the same on every call, so they are sent as
 
 Four things that are easy to get wrong:
 
-- **It is polled.** Each call starts the read or reads how far it has got.
+- **Both are polled.** Each call starts the scan or reads how far it has got.
   The cadence is the shared one (see **Polling conventions** above), with
   `full_scrape: true` on the first attempt only.
-- **A queued offer is in `no_info`.** `not_in_db` is always empty on this
-  endpoint. The read also has no search-wide error field, so a read that failed
-  without an entry looks like a slow one, and the poll ceiling is the only stop.
-  `docs/polling-conventions.md` has the state machine.
-- **An error is reported inside a 200.** The tool carries a `business_errors`
+- **The two endpoints report their state differently.** The image search puts a
+  freshly queued search in `not_in_db`; the details read puts a queued offer in
+  `no_info` and leaves `not_in_db` empty. The details read also has no
+  search-wide error field, so a read that failed without an entry looks like a
+  slow one, and the poll ceiling is the only stop. `docs/polling-conventions.md`
+  has both state machines.
+- **An error is reported inside a 200.** Both tools carry a `business_errors`
   block on the snake_case `error_code`, with all ten codes mapped; every one ends
   the poll loop.
-- **The answer is large.** Every variation carries its own shipping list: an
-  offer with 20 variations measured ~160 KB. The notes tell the agent to read
-  only the offers the user is considering.
+- **The details answer is large.** Every variation carries its own shipping
+  list: an offer with 20 variations measured ~160 KB. The notes tell the agent
+  to shortlist from the search and read only the offers the user is considering.
 
-**It draws a thumbnail grid** of the offer's variations, captioned with their
-first attribute (usually the colour), so the user can match them to their own.
-The grid is not clickable — a 1688 offer has no page in the AutoDS web app.
+**Both draw a thumbnail grid**, because the user picks an offer by looking at it.
+The image search shows one ~220 px thumbnail per offer, captioned with its title,
+in the order of `data`. The details read shows the offer's variations, captioned
+with their first attribute (usually the colour), so the user can match them to
+their own. Neither grid is clickable — a 1688 offer has no page in the AutoDS web
+app — and neither shows a price, so the agent lists the offers in text as well.
+The image search also offers the `include_images` opt-in (base64 thumbnails the
+*model* can look at), for when the model has to judge whether an offer is really
+the same item; the user picking from the grid never needs it.
 
 ### Import recovery and the TikTok Analytics import (RD-96)
 
@@ -1385,9 +1398,10 @@ offer: `set_store_quote_shipping_option` re-chooses the option already in force,
 and `link_quoted_product` needs `E2E_SOURCING_LINK_VARIATION_ID` because it
 rewrites a product's supplier configuration.
 
-The **supplier scan** (RD-95) is a read and needs no flag. The run polls a
-details read of the offer in `E2E_SOURCING_1688_OFFER_ID`, and skips it when that
-is unset. `SCRAPERS_API_BASE_URL` defaults to the
+The two **supplier scans** (RD-95) are reads and need no flag. The run takes the
+images of a catalogue product it has already found, polls an image search until
+offers arrive (trying a second image if the first finds nothing), then polls a
+details read of the best-scoring offer. `SCRAPERS_API_BASE_URL` defaults to the
 *staging* gateway's `/suppliers` route here, not to the production default in
 `Settings`.
 

@@ -60,9 +60,10 @@ The bulk-action chain is the one already in production, so it is the reference â
 polling tool should read like it. See `manifests/bulk_actions.json` (tier 2) and
 `manifests/playbooks/product_import.json` (tier 3). `list_store_quotes`
 (`manifests/store_quotes.json`, RD-93) is the second one and was written against it.
-`manifests/playbooks/tiktok_to_sourced_product.json` (RD-110) used to be the tier-3
-runbook for four of these loops at once. It was removed together with
-`search_1688_offers_by_image`, which was misused in an attack; it is in git history.
+`manifests/playbooks/tiktok_to_sourced_product.json` (RD-110) is the tier-3 runbook for
+four of these loops at once (the bulk poll, both scans and the store-quote poll), and it
+states the cadence **once** for all four rather than per step â€”
+`test_the_sourcing_runbook_states_the_cadence_once` keeps it that way.
 
 `upload_products` returns `{status, bulk_action}` immediately; the created product's
 id only exists once the bulk-action item finishes.
@@ -102,8 +103,8 @@ That write is also the one place where a *failed* call is more dangerous than a
 slow one. There is no idempotency key upstream, so a transport-level failure
 (`UpstreamRequestError`, no response body) leaves the agent unable to tell an
 accepted request from a rejected one, while the AO credit may already be spent.
-The rule, carried in the tool's `notes` (and, until it was removed, in step 7's
-`on_failure` of the `tiktok_to_sourced_product` playbook, RD-110): **on any failure or timeout, read
+The rule, carried in the tool's `notes` and in step 7's `on_failure` of the
+`tiktok_to_sourced_product` playbook (RD-110): **on any failure or timeout, read
 `list_store_quotes` filtered on `product_id` before retrying.** A returned quote
 means the request landed; continue the completion poll and never resubmit blind.
 A blind second attempt risks a second charge, and it is **not** refused: the
@@ -190,10 +191,6 @@ Landed with RD-95 as `search_1688_offers_by_image` (`/offers/scan`) and
 poll-until-ready: the call queues a scrape and simultaneously returns whatever is in
 the store right now. The poll is therefore the *same* call repeated, with
 `full_scrape=true` on the first attempt only.
-
-`search_1688_offers_by_image` has since been removed, after it was misused in an
-attack. Only `get_1688_product_details` is served now. The `/offers/scan` notes
-below are kept for the day it comes back.
 
 Measured on staging (2026-09-24, through the gateway): an image search answered
 `not_in_db` on the first call and offers on the second, ~12 s later; a details read of
